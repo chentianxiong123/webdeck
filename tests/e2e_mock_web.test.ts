@@ -55,7 +55,14 @@ function siteCfg(over: Partial<BrowserConfig> = {}): BrowserConfig {
 function jobBlock(roundId: string, jobIds: string[], extraTask: Record<string, any> = {}): string {
   return "```agentjob\n" + JSON.stringify({
     id: roundId,
-    jobs: jobIds.map((id) => ({ id, type: "collect", payload: `p-${id}`, ...extraTask })),
+    jobs: jobIds.map((id) => ({
+      id,
+      type: "collect",
+      goal: `处理任务 ${id}`,
+      acceptance: `返回 ${id} 的结果或明确失败`,
+      payload: `p-${id}`,
+      ...extraTask,
+    })),
   }) + "\n```";
 }
 
@@ -268,6 +275,64 @@ test("mock 网页 E2E：Markdown 渲染成 <pre><code class=language-agentjob> D
       assert.ok((await page.locator("pre code.language-agentjob").count()) >= 2);
       const audit = fs.readFileSync(path.join(cfg.state_dir, "audit.jsonl"), "utf8");
       assert.ok(!audit.includes('"event":"protocol_error"'));
+    });
+  } finally {
+    await site.close();
+  }
+});
+
+
+test("mock 网页 E2E：一轮多子代理并行扇出", { skip: !CHROME, timeout: 40000 }, async () => {
+  const site = await MockChatSite.start({
+    initialMessages: [
+      { role: "user", text: "并行查三件事" },
+      { role: "ai", text: "分三个子任务\n\n" + jobBlock("multi", ["t1", "t2", "t3"]) },
+    ],
+    reply: () => "三个子任务都已收到",
+  });
+  const dir = mkTmp();
+  try {
+    await withBrowser(async (browser) => {
+      const page = await browser.newPage();
+      await page.goto(site.url);
+      await page.locator(".ai-msg").first().waitFor({ state: "visible" });
+      const chat = new PlaywrightChatPage(page, siteCfg());
+      const cfg = configFor(dir, {
+        scheduler: { max_concurrency: 3, max_rounds: 3, timeout_s: 5, max_retries: 0 },
+      });
+      let active = 0;
+      let peak = 0;
+      let firstStart = 0;
+      let allDone = 0;
+      let done = 0;
+      const seen: string[] = [];
+      const loop = new WebDeckLoop({
+        page: chat,
+        config: cfg,
+        state: new StateStore(cfg.state_dir),
+        execute: async (task: Task) => {
+          if (!firstStart) firstStart = Date.now();
+          active += 1;
+          peak = Math.max(peak, active);
+          seen.push(task.id);
+          await new Promise((r) => setTimeout(r, 100));
+          active -= 1;
+          done += 1;
+          if (done === 3) allDone = Date.now();
+          return item(task.id, "found", { summary: `fan-${task.id}` });
+        },
+      });
+      const rounds = await loop.run(1);
+      assert.equal(rounds, 1);
+      assert.equal(peak, 3, "三个子代理应并行执行");
+      assert.deepEqual([...seen].sort(), ["t1", "t2", "t3"]);
+      const subagentSpan = allDone - firstStart;
+      assert.ok(subagentSpan < 280, `并行子代理耗时应明显小于串行 300ms，实际 ${subagentSpan}ms`);
+      assert.equal(site.stats().requests, 1);
+      const q = site.stats().history[0].q;
+      for (const id of ["t1", "t2", "t3"]) assert.ok(q.includes(`"task_id": "${id}"`));
+      await page.locator(".ai-msg").nth(1).waitFor({ state: "visible" });
+      assert.ok((await page.locator(".ai-msg").last().innerText()).includes("三个子任务都已收到"));
     });
   } finally {
     await site.close();

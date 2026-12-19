@@ -58,7 +58,8 @@ node src/cli.ts run --config config.toml
 | [docs/07-security.md](docs/07-security.md) | 威胁模型、注入、隔离、白名单、审计 |
 | [docs/08-roadmap.md](docs/08-roadmap.md) | MVP 里程碑、验收判据、未决问题 |
 | [docs/09-references.md](docs/09-references.md) | 两个参考项目的借鉴点与模块对应 |
+| [docs/10-subagent-prompting.md](docs/10-subagent-prompting.md) | 子代理可收敛提示词、多子代理契约与扫描格式 |
 
 ## 状态
 
-TypeScript 版已全部重写（`src/` + 134 个 node:test 测试）；五家本地 agent 官方 SDK 驱动（pi/claude/codex/opencode/dsh）全部对接（复用 agentlink 旧线驱动方法）；已移植 AIweb2mcp 已验证的 observer/拟人输入/错误契约/平台选择器，以及 webmcp-coder 提交确认策略。已移植 agentlink 沙箱测试框架（TestSandbox/withSandbox + 假多协议 provider + 临时目录退出清理）；web 层已收口为「扫任务块 + 回灌结果」两件事，并借用 AIweb2mcp `mock_llm_site` 做了 TS mock 网页框架 + 真实 Chrome 端到端/多轮压力测试（`tests/e2e_mock_web.test.ts`）。Python 旧版封存在 tag `v0.1.0-python`。旧 `mybilibili-java` 主线完整保留在分支 `legacy/mybilibili-java`。
+TypeScript 版已全部重写（`src/` + 139 个 node:test 测试）；五家本地 agent 官方 SDK 驱动（pi/claude/codex/opencode/dsh）全部对接（复用 agentlink 旧线驱动方法）；已移植 AIweb2mcp 已验证的 observer/拟人输入/错误契约/平台选择器，以及 webmcp-coder 提交确认策略。已移植 agentlink 沙箱测试框架（TestSandbox/withSandbox + 假多协议 provider + 临时目录退出清理）；web 层已收口为「扫任务块 + 回灌结果」两件事；子代理任务必须带 goal/acceptance 且可收敛，支持多子代理并行扇出，并借用 AIweb2mcp `mock_llm_site` 做了 TS mock 网页框架 + 真实 Chrome 端到端/多轮压力测试（`tests/e2e_mock_web.test.ts`）。Python 旧版封存在 tag `v0.1.0-python`。旧 `mybilibili-java` 主线完整保留在分支 `legacy/mybilibili-java`。

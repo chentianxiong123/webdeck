@@ -6,11 +6,12 @@ export function mkTmp(prefix = "webdeck-test-"): string {
 }
 
 export function mkTask(obj: Record<string, any>): Task {
-  return TaskSchema.parse({ type: "collect", ...obj });
+  return TaskSchema.parse({ type: "collect", goal: "test-goal", acceptance: "test-acceptance", ...obj });
 }
 
 export function mkJob(obj: Record<string, any>): any {
-  return AgentJobSchema.parse(obj);
+  const jobs = (obj.jobs || []).map((j: any) => ({ goal: "test-goal", acceptance: "test-acceptance", ...j }));
+  return AgentJobSchema.parse({ ...obj, jobs });
 }
 
 export function item(task_id: string, status: string, extra: Record<string, any> = {}): ResultItem {

@@ -18,6 +18,8 @@
     {
       "id": "t1",
       "type": "collect",
+      "goal": "明确、单一的目标（一句话）",
+      "acceptance": "可判定的完成条件（找到引文 / not_found / diff 可 apply）",
       "difficulty": "trivial",
       "payload": "检索目标或输入片段",
       "instruction": "精确指令（rewrite 必填）",
@@ -31,6 +33,8 @@
 ```
 
 字段约定：
+- `goal` / `acceptance`：每个子任务必须明确且可收敛；缺任一 → 子代理执行器直接拒绝（不调模型）。
+- `jobs[]` 多个元素 = 多个子代理任务；无 `depends_on` 的任务并行（受 `scheduler.max_concurrency` 限制）。
 - `type`: `collect` | `rewrite`
 - `difficulty`: `trivial` | `moderate` | `hard`（仅供参考，下放判据见 03）
 - `delegate=false` 或 `difficulty=hard` → 不扇出，由大脑自己做

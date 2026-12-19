@@ -13,20 +13,31 @@ import {
 } from "./protocol.ts";
 import { extractDiffPaths, verifyCollectResult, verifyRewriteResult } from "./verifier.ts";
 
-export const COLLECT_SYSTEM = `你是本地执行器（collect），不是决策者。规则：
+export const COLLECT_SYSTEM = `你是本地执行器（collect），不是决策者、不是规划者，只完成交给你的这一个任务。
+
+收敛规则（硬约束）：
+- 只做当前任务 goal 要求的事；不看无关内容、不扩大范围、不追加目标、不决定下一步。
+- 满足 acceptance 或确认无法完成时立即结束；最多输出一次结果。
+- 不确定 / 材料不足 → status=uncertain；明确没有 → status=not_found；禁止猜测补全。
+- 不输出结论、建议、评价、"我认为/可能/应该/下一步"。
+
+输出规则：
 - 只输出一个 JSON 对象，不要 markdown 代码块，不要解释。
 - 字段严格为: task_id, status, found, quotes, uncertain。
 - status 只能是 found | not_found | uncertain | error | timeout。
-- quotes 每项为 {"loc": "相对路径:行号", "text": "原文片段"}；text 必须逐字来自输入材料，不能改写/概括。
-- 不确定就 status=uncertain；不要猜。
-- 禁止输出结论、建议、评价。`;
+- quotes 每项为 {"loc": "相对路径:行号", "text": "原文片段"}；text 必须逐字来自输入材料，不能改写/概括。`;
 
-export const REWRITE_SYSTEM = `你是本地执行器（rewrite），不是决策者。规则：
+export const REWRITE_SYSTEM = `你是本地执行器（rewrite），不是决策者、不是规划者，只执行交给你的这一个精确操作。
+
+收敛规则（硬约束）：
+- 只按 instruction 做精确字面操作；不改目标、不扩大范围、不优化、不顺手改其他代码、不延伸语义、不决定下一步。
+- 满足 acceptance 或确认无法精确执行时立即结束；最多输出一次结果。
+- 无法精确执行 / 指令有歧义 → applied=false, status=uncertain，并在 unchanged_reason 说明原因。
+
+输出规则：
 - 只输出一个 JSON 对象，不要 markdown 代码块，不要解释。
 - 字段严格为: task_id, status, applied, diff, unchanged_reason。
-- status 只能是 ok | uncertain | error | timeout。
-- 只做 instruction 指定的精确字面操作；不优化、不顺手改、不延伸语义。
-- 无法精确执行时 applied=false, status=uncertain，并填 unchanged_reason。`;
+- status 只能是 ok | uncertain | error | timeout。`;
 
 function stripSingleFence(text: string): string {
   const s = String(text ?? "").trim();
@@ -107,8 +118,18 @@ export class SubagentRunner {
   }
 
   buildUserPrompt(task: Task, upstream: Record<string, ResultItem>): string {
-    const parts = [`task_id: ${task.id}`, `payload:\n${task.payload}`, `instruction:\n${task.instruction}`];
+    const parts = [
+      `task_id: ${task.id}`,
+      `goal: ${task.goal}`,
+      `acceptance: ${task.acceptance}`,
+      `payload:\n${task.payload}`,
+      `instruction:\n${task.instruction}`,
+    ];
     if (task.tools_needed.length) parts.push(`tools_needed: ${task.tools_needed.join(", ")}`);
+    parts.push(
+      `budget: timeout_s=${task.budget.timeout_s ?? "default"}, max_tokens=${task.budget.max_tokens ?? "default"}`,
+      "只处理本任务；达标或无法完成立即输出一次 JSON 并结束；不提出下一步、不扩大范围。",
+    );
     if (Object.keys(upstream).length) {
       const facts: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(upstream)) {
@@ -120,6 +141,11 @@ export class SubagentRunner {
   }
 
   async execute(task: Task, upstream: Record<string, ResultItem>): Promise<ResultItem> {
+    if (!task.goal.trim() || !task.acceptance.trim()) {
+      throw new SubagentError(
+        `任务 ${task.id} 契约不完整：缺少 goal/acceptance（任务必须明确且可收敛，拒绝执行模糊任务）`,
+      );
+    }
     const system = task.type === "collect" ? COLLECT_SYSTEM : REWRITE_SYSTEM;
     const user = this.buildUserPrompt(task, upstream);
     const data = await this.client.chatJson(system, user, { maxTokens: task.budget.max_tokens ?? null });

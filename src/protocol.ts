@@ -18,6 +18,8 @@ export const TaskSchema = z
   .object({
     id: z.string().min(1),
     type: z.enum(["collect", "rewrite"]),
+    goal: z.string().default(""),
+    acceptance: z.string().default(""),
     difficulty: z.enum(["trivial", "moderate", "hard"]).default("moderate"),
     payload: z.string().default(""),
     instruction: z.string().default(""),
