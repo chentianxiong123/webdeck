@@ -92,3 +92,24 @@
 - `tmp.ts`：`makeTempDir` 统一登记临时目录，进程退出统一递归清理（防 `/tmp` 残留）。
 - `fake_provider_server.ts` + `fake_provider.ts`：假多协议 LLM 供应商（OpenAI `/v1/chat/completions`、Anthropic `/v1/messages`、Codex `/v1/responses`，都支持流式 SSE），记录命中到 hits JSON；测试零真 token、零真模型。
 - 测试：`tests/sandbox.test.ts`（隔离/逃逸/超时强杀/dispose 幂等）、`tests/fake_provider.test.ts`（三协议可达+命中）、`tests/driver_sandbox.test.ts`（Pi/Claude/Codex 在沙箱里读种子会话的 describeModel/history）。
+
+## 6. web 侧测试与模块（webmcp-coder，测试目录被裁剪后按文档+源码重建）
+
+ref-project 的 webmcp-coder 测试目录在入库裁剪时被删，但 `docs/模块设计/网页子代理插件.md` 记录了
+原测试清单；已按其文档+源码移植模块并重建测试：
+
+| 模块（`src/web/`） | 来源 | 测试 |
+|---|---|---|
+| `session_pool.ts` | `sessions/session-pool.ts` | `tests/web_pool_prompt.test.ts`：同 sessionId 严格 FIFO 串行、跨 session 并行、抛错后队列恢复计数清零；IdleEvictionTracker active 期间不回收、嵌套计数、touch 重置、超时边界、onEvict 失败可重试、unregister/start/stop |
+| `prompt_builder.ts` | `sessions/prompt-builder.ts` | 新会话完整约束/权限/项目/URL/task 模式、续接精简格式、无权限特例、buildSessionTitle 首行/空/截断 |
+| `helpers.ts` | `sessions/helpers.ts` | 工具日志按时间正序、结果摘要 140 截断/空、自动确认计数、Zod issue 格式化、hasPersistedBrowserProfile |
+| `windows_launch.ts` | `browser/windows-launch.ts` | Win32 参数转义（空/空格/引号/尾部反斜杠）、参数列表、WinSta0\Default 判定、非交互桌面提示、PowerShell 输出解析、启动脚本关键段 |
+| `gemini_url.ts` | `providers/gemini-web/history-reader.ts` | 对话编号/多账号链接规范化与拒绝、ID 提取、页面标题清理、历史消息裁剪/索引/turnCount/latestReply |
+| `session_import.ts` | `sessions/session-import.ts`（纯函数） | URL 规范化匹配、同项目匹配跳过 closed/null、接管标题回退、标题/状态/进度推导 |
+| `src/browser.ts` | CDP 入口 + AIweb2mcp STEALTH | `tests/browser.test.ts`：按 URL 片段选页、不新开 tab、无匹配/无上下文/连接失败报错并断开、close 断开 |
+
+**未移植**（AIweb2mcp 侧对应测试，等对应能力接进 webdeck 再加）：
+- `set_model` / `set_options` 两步法模型档切换（原 `test_driver_logic.py`）
+- 上传文件/图片拖拽与完成态契约（原 `test_upload_file.py` / `test_upload_policy.py`）
+- 会话续接/new_chat/session_alive（原 `test_session_lifecycle.py`）
+- 任务闸门/平台冷却锁（原 `test_task_gate.py` / `test_scheduler.py`）

@@ -61,4 +61,4 @@ node src/cli.ts run --config config.toml
 
 ## 状态
 
-TypeScript 版已全部重写（`src/` + 125 个 node:test 测试）；五家本地 agent 官方 SDK 驱动（pi/claude/codex/opencode/dsh）全部对接（复用 agentlink 旧线驱动方法）；已移植 AIweb2mcp 已验证的 observer/拟人输入/错误契约/平台选择器，以及 webmcp-coder 提交确认策略。已移植 agentlink 沙箱测试框架（TestSandbox/withSandbox + 假多协议 provider + 临时目录退出清理）。Python 旧版封存在 tag `v0.1.0-python`。旧 `mybilibili-java` 主线完整保留在分支 `legacy/mybilibili-java`。
+TypeScript 版已全部重写（`src/` + 144 个 node:test 测试）；五家本地 agent 官方 SDK 驱动（pi/claude/codex/opencode/dsh）全部对接（复用 agentlink 旧线驱动方法）；已移植 AIweb2mcp 已验证的 observer/拟人输入/错误契约/平台选择器，以及 webmcp-coder 提交确认策略。已移植 agentlink 沙箱测试框架（TestSandbox/withSandbox + 假多协议 provider + 临时目录退出清理）与 webmcp-coder web 侧纯模块/测试（SessionTaskQueue、IdleEvictionTracker、prompt-builder、helpers、windows-launch、gemini URL/session-import）。Python 旧版封存在 tag `v0.1.0-python`。旧 `mybilibili-java` 主线完整保留在分支 `legacy/mybilibili-java`。

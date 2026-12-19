@@ -35,10 +35,10 @@ export class CdpSession {
     this.page = page;
   }
 
-  static async open(config: BrowserConfig): Promise<CdpSession> {
+  static async open(config: BrowserConfig, browserType: any = chromium): Promise<CdpSession> {
     let browser: Browser;
     try {
-      browser = await chromium.connectOverCDP(config.cdp_url);
+      browser = await browserType.connectOverCDP(config.cdp_url);
     } catch (e: any) {
       throw new BrowserError(`连接 CDP 失败（${config.cdp_url}）: ${e?.message || e}`);
     }
