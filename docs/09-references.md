@@ -77,3 +77,18 @@
 - 平台模型/开关切换（`set_model` / `set_options` 两步法）→ 需要时接。
 - 会话续接（`new_chat` / `resume` / `goto_session`）→ 需要接管已有会话时接。
 - AIweb2mcp `core/archive.py` 归档适配器不相关，不接。
+
+## 5. 沙箱测试框架（移植自 agentlink）
+
+来源：`agentlink/archive/old/test/helpers/sandbox.js`、`fake-provider.mjs`、`agentlink/test/helpers/tmp.js`。
+
+已落到 webdeck `tests/helpers/`：
+- `sandbox.ts`：`TestSandbox` / `withSandbox` — 一次性 tmpdir 沙箱（`webdeck-sbx-*`）：
+  - 把 `WEBDECK_PI_HOME` / `WEBDECK_CLAUDE_HOME` / `WEBDECK_CODEX_HOME` / `TEST_SANDBOX_ROOT` 指进沙箱，dispose 时恢复；
+  - `preSeed` 预置工作区文件（拒绝绝对路径/`..` 逃逸）；`seedPi` / `seedClaude` / `seedCodex` 造假会话文件/transcript/rollout；
+  - `exec` 在工作区跑子进程（捕获 stdout/stderr、超时 SIGKILL、记录子 PID，dispose 时尽力回收）；
+  - `dispose` 幂等：回收子进程 → 恢复 env → 删目录 → 校验零残留。
+  - 诚实边界：目录级隔离，不是内核级容器；子进程仍以当前 UID 跑。
+- `tmp.ts`：`makeTempDir` 统一登记临时目录，进程退出统一递归清理（防 `/tmp` 残留）。
+- `fake_provider_server.ts` + `fake_provider.ts`：假多协议 LLM 供应商（OpenAI `/v1/chat/completions`、Anthropic `/v1/messages`、Codex `/v1/responses`，都支持流式 SSE），记录命中到 hits JSON；测试零真 token、零真模型。
+- 测试：`tests/sandbox.test.ts`（隔离/逃逸/超时强杀/dispose 幂等）、`tests/fake_provider.test.ts`（三协议可达+命中）、`tests/driver_sandbox.test.ts`（Pi/Claude/Codex 在沙箱里读种子会话的 describeModel/history）。

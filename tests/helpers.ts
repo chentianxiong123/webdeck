@@ -1,10 +1,8 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { makeTempDir } from "./helpers/tmp.ts";
 import { ResultItemSchema, TaskSchema, AgentJobSchema, type ResultItem, type Task } from "../src/protocol.ts";
 
 export function mkTmp(prefix = "webdeck-test-"): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  return makeTempDir(prefix);
 }
 
 export function mkTask(obj: Record<string, any>): Task {
