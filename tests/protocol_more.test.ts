@@ -60,3 +60,26 @@ test("extractFencedBlocks 多个/未闭合", () => {
   assert.equal(extractFencedBlocks("```x\nunclosed", "x").length, 0);
   assert.equal(extractFencedBlocks(block({ a: 1 }, "x"), "y").length, 0);
 });
+
+
+test("子代理工具调用编号：tool/call_id 归一化与结果回显", async () => {
+  const { jobCallId, renderResultMessage, AgentResultMessageSchema } = await import("../src/protocol.ts");
+  const job = parseAgentJob(block({
+    tool: "subagent",
+    call_id: "call_ab12",
+    id: "r1",
+    jobs: [{ id: "t1", type: "collect", goal: "g", acceptance: "a" }],
+  }))!;
+  assert.equal(job.tool, "subagent");
+  assert.equal(jobCallId(job), "call_ab12");
+  const fallback = parseAgentJob(block({ id: "r2", jobs: [{ id: "t1", type: "collect" }] }))!;
+  assert.equal(fallback.tool, "subagent");
+  assert.equal(jobCallId(fallback), "r2");
+  assert.throws(() => parseAgentJob(block({ tool: "other", id: "r3", jobs: [{ id: "t1", type: "collect" }] })), ProtocolError);
+
+  const msg = renderResultMessage("call_ab12", [{ task_id: "t1", status: "found", summary: "ok", artifacts: [], questions: [], evidence: [] }]);
+  assert.ok(msg.startsWith("[webdeck-result] call_id=call_ab12 tool=subagent"));
+  const data = JSON.parse(extractFencedBlocks(msg, "agentresult")[0]);
+  assert.equal(AgentResultMessageSchema.parse(data).call_id, "call_ab12");
+  assert.equal(AgentResultMessageSchema.parse(data).tool, "subagent");
+});

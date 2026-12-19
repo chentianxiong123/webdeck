@@ -3,7 +3,7 @@
 import type { ChatPage, Turn } from "./chatpage.ts";
 import type { AppConfig } from "./config.ts";
 import { ProtocolError } from "./errors.ts";
-import { parseAgentJob, renderResultMessage } from "./protocol.ts";
+import { jobCallId, parseAgentJob, renderResultMessage } from "./protocol.ts";
 import { runJob, type TaskExecutor } from "./scheduler.ts";
 import { StateStore, blockKey } from "./state.ts";
 
@@ -32,20 +32,21 @@ export class WebDeckLoop {
       throw e;
     }
     if (!job) return null;
-    const key = blockKey(turn.key, JSON.stringify(job));
-    if (!this.state.tryClaim(key, { round_id: job.id, turn_key: turn.key })) {
-      this.state.audit("duplicate_skipped", { turn_key: turn.key, round_id: job.id });
+    const callId = jobCallId(job);
+    const key = blockKey(turn.key, `${callId}:${JSON.stringify(job)}`);
+    if (!this.state.tryClaim(key, { call_id: callId, round_id: job.id, turn_key: turn.key })) {
+      this.state.audit("duplicate_skipped", { turn_key: turn.key, call_id: callId, round_id: job.id });
       return null;
     }
-    this.state.audit("job_claimed", { key, round_id: job.id });
+    this.state.audit("job_claimed", { key, call_id: callId, round_id: job.id });
     try {
       const results = await runJob(job, { execute: this.execute, config: this.config.scheduler });
-      const message = renderResultMessage(job.id, results, this.config.fence_result);
+      const message = renderResultMessage(callId, results, this.config.fence_result);
       await this.page.submit(message);
-      this.state.audit("job_done", { key, round_id: job.id });
+      this.state.audit("job_done", { key, call_id: callId, round_id: job.id });
       return message;
     } catch (e: any) {
-      this.state.audit("job_failed", { key, round_id: job.id, error: e?.message || String(e) });
+      this.state.audit("job_failed", { key, call_id: callId, round_id: job.id, error: e?.message || String(e) });
       throw e;
     }
   }

@@ -22,6 +22,8 @@ web 大模型输出一个 fenced 代码块（语言标记 `agentjob`），扫描
 
 ```agentjob
 {
+  "tool": "subagent",
+  "call_id": "call_ab12",
   "id": "r1",
   "goal": "本轮总目标",
   "acceptance": "整体验收标准",
@@ -56,6 +58,15 @@ web 大模型输出一个 fenced 代码块（语言标记 `agentjob`），扫描
 
 扫描入口：页面文本里的 fenced block；页面把 Markdown 渲染成 DOM 时，从
 `<pre><code class="language-agentjob">` 重建 fenced 文本（`browser.code_block_selector`，默认 `pre code`）。
+
+## 2.5 工具调用编号（call_id / task_id）
+
+类比普通 agent 的 tool call：
+- web 模型输出一个 `agentjob` 块 = 一次工具调用（`tool:"subagent"`），带唯一 `call_id`（`call_<hex>`）；
+- 调度器执行后回灌 `[webdeck-result] call_id=<同一个> tool=subagent` + `agentresult` JSON，
+  每个子任务结果按 `task_id` 归位；
+- `call_id` 用于请求/响应配对与审计去重（缺省回退 `id`）；`task_id` 用于多子代理结果归位。
+- 系统只暴露这一个“子代理工具”，不按平台/能力拆多工具 —— 维护面小、行为可预测、也减少风控面。
 
 ## 3. 子代理提示词模板（本地执行器）
 

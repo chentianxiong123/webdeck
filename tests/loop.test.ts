@@ -47,7 +47,7 @@ test("handle turn and dedupe", async () => {
   });
   const turn = jobTurn({ id: "r1", jobs: [{ id: "t1", type: "collect", payload: "p" }] });
   const first = await loop.handleTurn(turn);
-  assert.ok(first && first.includes("[webdeck-result] id=r1"));
+  assert.ok(first && first.includes("[webdeck-result] call_id=r1 tool=subagent"));
   assert.equal(page.submitted.length, 1);
   assert.deepEqual(calls, ["t1"]);
   const second = await loop.handleTurn(turn);

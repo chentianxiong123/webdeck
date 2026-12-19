@@ -54,6 +54,8 @@ function siteCfg(over: Partial<BrowserConfig> = {}): BrowserConfig {
 
 function jobBlock(roundId: string, jobIds: string[], extraTask: Record<string, any> = {}): string {
   return "```agentjob\n" + JSON.stringify({
+    tool: "subagent",
+    call_id: roundId,
     id: roundId,
     jobs: jobIds.map((id) => ({
       id,
@@ -95,7 +97,7 @@ test("mock 网页 E2E：扫任务块 → 子任务 → 回灌结果", { skip: !C
   ];
   const site = await MockChatSite.start({
     initialMessages: initial,
-    reply: (q) => `已收到结果（${q.includes("[webdeck-result] id=r1") ? "r1" : "?"}）`,
+    reply: (q) => `已收到结果（${q.includes("[webdeck-result] call_id=r1") ? "r1" : "?"}）`,
   });
   const dir = mkTmp();
   try {
@@ -120,7 +122,7 @@ test("mock 网页 E2E：扫任务块 → 子任务 → 回灌结果", { skip: !C
       assert.deepEqual(calls, ["t1"]);
       const stats = site.stats();
       assert.equal(stats.requests, 1);
-      assert.ok(stats.history[0].q.startsWith("[webdeck-result] id=r1"));
+      assert.ok(stats.history[0].q.startsWith("[webdeck-result] call_id=r1 tool=subagent"));
       assert.ok(stats.history[0].q.includes('"task_id": "t1"'));
       await page.locator(".ai-msg").nth(1).waitFor({ state: "visible" });
       const aiTexts = await page.locator(".ai-msg").allInnerTexts();
@@ -144,7 +146,7 @@ test("mock 网页压力测：多轮循环 + 慢回复 + 多任务扇出", { skip
     initialMessages: initial,
     delayMs: 40,
     reply: (q, index) => {
-      assert.ok(q.startsWith("[webdeck-result] id=r"), `回灌内容格式异常: ${q.slice(0, 40)}`);
+      assert.ok(q.startsWith("[webdeck-result] call_id=r"), `回灌内容格式异常: ${q.slice(0, 40)}`);
       if (index + 1 >= ROUNDS) return "ALL_DONE";
       const n = index + 1;
       return `下一轮\n\n` + jobBlock(`r${n}`, [`r${n}a`, `r${n}b`]);

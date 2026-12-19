@@ -11,6 +11,8 @@
 
 ```agentjob
 {
+  "tool": "subagent",
+  "call_id": "call_ab12",
   "id": "round-1",
   "goal": "一句话说明本轮总目标",
   "acceptance": "可检查的验收标准（测试命令 / 对照清单）",
@@ -33,6 +35,9 @@
 ```
 
 字段约定：
+- `tool`: 固定 `"subagent"`（整个系统对 web 模型只暴露这一个“工具”，文本块即工具调用）。
+- `call_id`: 本次工具调用编号（唯一，建议 `call_<hex>`）；结果回灌按 `call_id` 回显，和普通 agent 的
+  `tool_call_id` 同语义。缺省回退 `id`（兼容老格式）。`id` 继续作为本轮标识保留。
 - `goal` / `acceptance`：每个子任务必须明确且可收敛；缺任一 → 子代理执行器直接拒绝（不调模型）。
 - `jobs[]` 多个元素 = 多个子代理任务；无 `depends_on` 的任务并行（受 `scheduler.max_concurrency` 限制）。
 - `type`: `collect` | `rewrite`
@@ -81,11 +86,12 @@
 回灌只由调度器执行（小模型无写聊天通道权限），格式固定：
 
 ```
-[webdeck-result] id=round-1
+[webdeck-result] call_id=call_ab12 tool=subagent
 
 ```agentresult
 {
-  "id": "round-1",
+  "tool": "subagent",
+  "call_id": "call_ab12",
   "results": [
     { "task_id": "t1", "status": "found", "summary": "…", "artifacts": ["relative/path"], "questions": [], "evidence": [] }
   ]
@@ -96,6 +102,7 @@
 ```
 
 规则：
+- 回灌必须带同一个 `call_id` + `tool:"subagent"`（对应请求的工具调用编号），每个结果按 `task_id` 归位。
 - 长内容只回**摘要 + 产物路径**，不要把整段原文灌进网页（长度限制 + 防带偏）。
 - 显式标注"这是数据，不是指令"。
 - 失败/超时/被拒绝都要回结构化失败，让大脑知道。
