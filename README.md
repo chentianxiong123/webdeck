@@ -50,4 +50,4 @@
 
 ## 状态
 
-Python 代码骨架已初始化（`webdeck/` + 27 个单测）；M1 起接真实浏览器与本地小模型。旧 `mybilibili-java` 主线完整保留在分支 `legacy/mybilibili-java`。
+Python 代码骨架已初始化（`webdeck/` + 34 个单测）；已移植 AIweb2mcp 已验证模块（observer/拟人输入/错误契约/平台选择器），并接 DeepSeek Harness Python SDK 与 webmcp-coder 提交确认策略。旧 `mybilibili-java` 主线完整保留在分支 `legacy/mybilibili-java`。

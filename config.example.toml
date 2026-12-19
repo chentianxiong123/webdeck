@@ -6,26 +6,58 @@ fence_job = "agentjob"
 fence_result = "agentresult"
 
 [browser]
-# 连接用户自己启动的真实 Chrome（需 --remote-debugging-port=127.0.0.1:9222 --user-data-dir=...）
+# 连接用户自己启动的真实 Chrome（--remote-debugging-port=127.0.0.1:9222 --user-data-dir=<非默认目录>）
 cdp_url = "http://127.0.0.1:9222"
-# 用来定位聊天页的 URL 片段（空 = 取第一个页面；不会自动新开 tab）
 page_url_contains = ""
-# 页面选择器（按平台配置，先跑通一家）
+# 可选：直接复用 AIweb2mcp 的 platforms_data.json 里某个平台的选择器（填了 platform_key 后，
+# 下面没显式写的选择器字段自动从旧平台配置取）
+platforms_data_path = ""
+platform_key = ""
+
+# 选择器（字段名对齐 AIweb2mcp Provider；旧平台选择器可直接搬）
+message_list_selector = ""
 assistant_selector = ""
+user_message_selector = ""
+exclude_selectors = []
 generating_selector = ""
+done_text = ""
+answer_max_len = 4000
+ready_selector = ""
 input_selector = ""
 send_selector = ""
+
+# 登录态判定（任一命中报 NOT_LOGGED_IN）
+logged_in_selector = ""
+logged_out_selector = ""
+login_url_contains = ""
+
+# 节奏/完成判定（事件驱动；stable_rounds 与 AIweb2mcp STABLE_ROUNDS=3 一致）
 poll_interval_s = 0.25
 stable_rounds = 3
+fallback_stable_rounds = 6
 turn_timeout_s = 180.0
+captcha_wait_s = 60.0
+typing_max_len = 15
+typing_delay_min_ms = 45
+typing_delay_max_ms = 180
 
 [model]
-# 本地小模型：OpenAI 兼容端点（llama.cpp server / Ollama / vLLM）
+# agent.mode=openai 时生效：本地模型 OpenAI 兼容端点
 base_url = "http://127.0.0.1:8080/v1"
 model = ""
 api_key = ""
 timeout_s = 60.0
 temperature = 0.0
+
+[agent]
+# openai = 直接调本地模型（单次结构化调用）
+# dsh    = 用 DeepSeek Harness Python SDK 驱动本地 agent（有工具/沙箱）
+mode = "openai"
+dsh_home = ""
+profile = "sdk-minimal"
+provider = "deepseek-official"
+model = ""
+# 可选（填了才传）：max_tokens / request_timeout_s / base_url / api_key
 
 [scheduler]
 max_concurrency = 2

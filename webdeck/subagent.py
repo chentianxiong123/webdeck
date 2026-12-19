@@ -46,6 +46,17 @@ def _strip_single_fence(text: str) -> str:
     return s
 
 
+def parse_model_json(content: str) -> dict[str, Any]:
+    """严格解析模型输出：只允许 JSON 对象（或单个完整代码围栏包着的 JSON）。"""
+    try:
+        data = json.loads(_strip_single_fence(content))
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise SubagentError(f"模型输出不是合法 JSON: {str(content)[:300]}") from exc
+    if not isinstance(data, dict):
+        raise SubagentError("模型输出必须是 JSON 对象")
+    return data
+
+
 class LocalModelClient:
     """OpenAI 兼容 /v1/chat/completions 客户端（本地小模型）。"""
 
@@ -95,13 +106,7 @@ class LocalModelClient:
             content = resp.json()["choices"][0]["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise SubagentError(f"本地模型响应格式非法: {resp.text[:300]}") from exc
-        try:
-            data = json.loads(_strip_single_fence(content))
-        except (json.JSONDecodeError, TypeError) as exc:
-            raise SubagentError(f"本地模型输出不是合法 JSON: {str(content)[:300]}") from exc
-        if not isinstance(data, dict):
-            raise SubagentError("本地模型输出必须是 JSON 对象")
-        return data
+        return parse_model_json(content)
 
 
 class SubagentRunner:

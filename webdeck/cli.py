@@ -12,6 +12,7 @@ from . import __version__
 from .browser import CdpSession
 from .chatpage import PlaywrightChatPage
 from .config import AppConfig, load_config
+from .dsh_agent import DshClient
 from .errors import WebDeckError
 from .loop import WebDeckLoop
 from .protocol import parse_agentjob
@@ -19,13 +20,24 @@ from .state import StateStore
 from .subagent import LocalModelClient, SubagentRunner
 
 
+def make_client(cfg: AppConfig) -> LocalModelClient | DshClient:
+    if cfg.agent.mode == "dsh":
+        return DshClient(cfg.agent, cfg.workspace)
+    return LocalModelClient(cfg.model)
+
+
 def _cmd_doctor(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     problems: list[str] = []
     if not cfg.workspace.is_dir():
         problems.append(f"workspace 不存在: {cfg.workspace}")
-    if not cfg.model.model:
+    if cfg.agent.mode == "openai" and not cfg.model.model:
         problems.append("model.model 未配置")
+    if cfg.agent.mode == "dsh" and not cfg.agent.dsh_home:
+        import os
+
+        if not os.environ.get("DSH_HOME"):
+            problems.append("agent.dsh_home 未配置（或设置环境变量 DSH_HOME）")
     for name in ("assistant_selector", "input_selector", "send_selector"):
         if not getattr(cfg.browser, name):
             problems.append(f"browser.{name} 未配置")
@@ -49,10 +61,10 @@ def _cmd_parse(args: argparse.Namespace) -> int:
 
 async def _run_async(cfg: AppConfig, max_rounds: int | None) -> int:
     state = StateStore(cfg.state_dir)
-    client = LocalModelClient(cfg.model)
+    client = make_client(cfg)
     cdp = await CdpSession.open(cfg.browser)
     try:
-        page = PlaywrightChatPage(cdp.page, await cdp.context.new_cdp_session(cdp.page), cfg.browser)
+        page = PlaywrightChatPage(cdp.page, cfg.browser)
         loop = WebDeckLoop(
             page=page,
             config=cfg,
