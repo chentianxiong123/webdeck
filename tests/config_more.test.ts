@@ -1,0 +1,72 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { ConfigError } from "../src/errors.ts";
+import { defaultConfig, loadConfig, loadPlatformBrowserFields } from "../src/config.ts";
+import { mkTmp } from "./helpers.ts";
+
+test("defaultConfig 关键默认值", () => {
+  const c = defaultConfig();
+  assert.equal(c.browser.stable_rounds, 3);
+  assert.equal(c.browser.fallback_stable_rounds, 6);
+  assert.equal(c.browser.typing_max_len, 15);
+  assert.equal(c.agent.mode, "openai");
+  assert.equal(c.agent.sandbox, true);
+  assert.equal(c.scheduler.max_concurrency, 2);
+  assert.equal(c.scheduler.max_retries, 1);
+  assert.equal(c.fence_job, "agentjob");
+});
+
+test("loadConfig 相对路径解析 + 自定义段", () => {
+  const dir = mkTmp();
+  const abs = path.join(dir, "config.toml");
+  fs.writeFileSync(abs, [
+    'workspace = "work"',
+    'state_dir = "st"',
+    "[agent]",
+    'mode = "pi"',
+    'model = "m1"',
+    "sandbox = false",
+    "[scheduler]",
+    "max_concurrency = 4",
+    "max_retries = 0",
+  ].join("\n"));
+  const cfg = loadConfig(abs);
+  assert.equal(cfg.workspace, path.join(dir, "work"));
+  assert.equal(cfg.state_dir, path.join(dir, "st"));
+  assert.equal(cfg.agent.mode, "pi");
+  assert.equal(cfg.agent.sandbox, false);
+  assert.equal(cfg.scheduler.max_concurrency, 4);
+  assert.equal(cfg.scheduler.max_retries, 0);
+});
+
+test("loadConfig 报错路径", () => {
+  assert.throws(() => loadConfig("/no/such/config.toml"), ConfigError);
+  const dir = mkTmp();
+  const bad = path.join(dir, "bad.toml");
+  fs.writeFileSync(bad, "not = [toml");
+  assert.throws(() => loadConfig(bad), ConfigError);
+  const unknown = path.join(dir, "unknown.toml");
+  fs.writeFileSync(unknown, '[browser]\nno_such_field = 1\n');
+  assert.throws(() => loadConfig(unknown), ConfigError);
+  const badMode = path.join(dir, "badmode.toml");
+  fs.writeFileSync(badMode, '[agent]\nmode = "nope"\n');
+  assert.throws(() => loadConfig(badMode), ConfigError);
+  const keyNoPath = path.join(dir, "keynopath.toml");
+  fs.writeFileSync(keyNoPath, '[browser]\nplatform_key = "deepseek"\n');
+  assert.throws(() => loadConfig(keyNoPath), ConfigError);
+  const badNum = path.join(dir, "badnum.toml");
+  fs.writeFileSync(badNum, "[scheduler]\nmax_concurrency = 0\n");
+  assert.throws(() => loadConfig(badNum), ConfigError);
+});
+
+test("loadPlatformBrowserFields 错误与空字段过滤", () => {
+  const dir = mkTmp();
+  const p = path.join(dir, "p.json");
+  fs.writeFileSync(p, JSON.stringify({ k: { input_selector: "textarea", generating_selector: "", exclude_selectors: [] } }));
+  assert.deepEqual(loadPlatformBrowserFields(p, "k"), { input_selector: "textarea" });
+  assert.throws(() => loadPlatformBrowserFields(p, "nope"), ConfigError);
+  fs.writeFileSync(p, "not json");
+  assert.throws(() => loadPlatformBrowserFields(p, "k"), ConfigError);
+});

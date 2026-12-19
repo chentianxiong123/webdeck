@@ -150,7 +150,7 @@ export class PlaywrightChatPage implements ChatPage {
     const baselineQueryCount = await this.countUserQueries();
     const [baselineResponseCount] = await this.snapshot();
 
-    await withInputGuard(async () => {
+    const submitted = await withInputGuard(async () => {
       await humanClick(this.page, editor);
       let filled = false;
       if (text.length <= cfg.typing_max_len) {
@@ -196,11 +196,14 @@ export class PlaywrightChatPage implements ChatPage {
         }
         if (await this.submissionConfirmed(editor, baselineQueryCount, baselineResponseCount)) {
           this.pendingPrompt = text;
-          return;
+          return true;
         }
       }
+      return false;
     });
-    throw new BrowserError("未能确认回灌提交生效（输入框/发送按钮状态异常）");
+    if (!submitted) {
+      throw new BrowserError("未能确认回灌提交生效（输入框/发送按钮状态异常）");
+    }
   }
 
   async waitForTurn(afterKey?: string | null): Promise<Turn> {
