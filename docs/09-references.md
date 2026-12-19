@@ -6,12 +6,12 @@
 
 | webdeck 模块 | 来源 | 搬过来的东西 |
 |---|---|---|
-| `webdeck/waiting.py` | `core/waiting.py` | `wait_until` 事件驱动等待、`settle` UI 过渡、唯一 `POLL_DELAY` |
-| `webdeck/errors.py` | `core/errors.py` + `core/driver.py` | 异常类（Selector/Login/SessionLost/Captcha/Upload）+ 稳定错误码 `ERROR_CODE_MAP` + `error_json` |
-| `webdeck/input.py` | `core/async_driver.py` | `_ReentrantLock`/`input_guard`（CDP 输入全局串行）、`_human_click`（缓动+微抖+同坐标兜底）、`_human_type`（非匀速/停顿/标点）、`_drop_files`（DataTransfer 拖拽） |
-| `webdeck/observer.py` | `core/async_driver.py` + `core/driver.py` | 浏览器内 MutationObserver+Promise 状态机、anchor + `compareDocumentPosition` 圈定本轮回答、生成信号/稳定轮数、验证码检测、`_messages_text`/`_answer_text`/`extract_answer` |
-| `webdeck/browser.py` | `core/browser.py` | `STEALTH` 反自动化指纹脚本；CDP 只断开连接不关用户浏览器 |
-| `webdeck/profiles.py` | `core/config.py` Provider / `platforms_data.json` | 旧平台选择器字段映射进 `BrowserConfig`（`platform_key` 一键复用已实测选择器） |
+| `src/waiting.ts` | `core/waiting.py` | `wait_until` 事件驱动等待、`settle` UI 过渡、唯一 `POLL_DELAY` |
+| `src/errors.ts` | `core/errors.py` + `core/driver.py` | 异常类（Selector/Login/SessionLost/Captcha/Upload）+ 稳定错误码 `ERROR_CODE_MAP` + `error_json` |
+| `src/input.ts` | `core/async_driver.py` | `_ReentrantLock`/`input_guard`（CDP 输入全局串行）、`_human_click`（缓动+微抖+同坐标兜底）、`_human_type`（非匀速/停顿/标点）、`_drop_files`（DataTransfer 拖拽） |
+| `src/observer.ts` | `core/async_driver.py` + `core/driver.py` | 浏览器内 MutationObserver+Promise 状态机、anchor + `compareDocumentPosition` 圈定本轮回答、生成信号/稳定轮数、验证码检测、`_messages_text`/`_answer_text`/`extract_answer` |
+| `src/browser.ts` | `core/browser.py` | `STEALTH` 反自动化指纹脚本；CDP 只断开连接不关用户浏览器 |
+| `src/config.ts`（loadPlatformBrowserFields） | `core/config.py` Provider / `platforms_data.json` | 旧平台选择器字段映射进 `BrowserConfig`（`platform_key` 一键复用已实测选择器） |
 | `BrowserConfig` 字段 | `core/config.py` Provider | 字段名对齐 `message_list_selector` / `answer_selector→assistant_selector` / `user_message_selector` / `exclude_selectors` / `generating_selector` / `done_text` / `answer_max_len` / `fallback_stable_rounds` / 拟人打字参数 |
 
 ## 2. 用户自己的项目：agentlink（SDK 控制本地 agent 的方法）
@@ -37,16 +37,19 @@
   DSH `DEEPSEEK_BASE_URL`/`DSH_HOME` + 流式 SSE 完整序列。
 
 已落到 webdeck：
-- `webdeck/drivers.py`：统一 `AgentDriver` 协议 + `ModelRef`（`normalize_model`/`same_model`）+
-  `extract_last_assistant_text` + SDK/句柄契约探针 `probe_sdk_contract`/`probe_handle_contract`。
-- `webdeck/dsh_agent.py`：`DshDriver` + `DshClient`（官方 Python SDK）：
-  - 每个任务新 `session_id`（无记忆）；若 SDK 返回的 `session_id` 与请求不一致 → 报"会话漂移"错误
-    （同 agentlink `[pi] 会话 id 漂移` 断言）。
-  - 必须显式 `dsh_home`（或 `DSH_HOME`）/`cwd`/`profile`/`provider`/`model`，不发现 `~/.dsh`。
-  - `finish_reason` 非 `completed` → 失败；`final_response` 为空时用事件流 `extract_last_assistant_text` 兜底。
-  - SDK 缺包/缺导出/句柄缺方法都明确报错（契约探针）；同步调用丢线程+锁串行。
-- 未接：Pi/Claude/Codex/OpenCode 四家的驱动实现（接口已就位；需要时按 agentlink `drivers/*.js`
-  的同样契约补，Python 侧可经 Node 子进程桥或直接 SDK）。
+- `src/drivers/index.ts`：统一 `AgentDriver` 协议 + `ModelRef`（`normalize_model`/`same_model`）+
+  `extract_last_assistant_text` + SDK/句柄契约探针 `probeDriverSdk`/`probeDriverHandle`。
+- **五家驱动全部对接（TS 重写）**：`src/drivers/{pi,claude,codex,opencode,dsh}.ts` 直接移植/适配
+  agentlink `archive/old/src/drivers/*.js` 的官方 SDK 驱动方法（保留原文件顶部注释里的各家坑），
+  加上 `isolation.ts`/`atomic.ts`（运行时外围隔离 + 原子写 0600）。
+  - `src/agents.ts` 的 `DriverClient`：`agent.mode=pi|claude|codex|opencode|dsh` → lazy import 驱动 →
+    `create` → `drive` → `dispose`（每个子任务独立会话/无记忆）。
+  - `pi`：默认 `SessionManager.inMemory()`（不落盘、不抢会话文件）；显式 `session_file` 才复用并校验漂移。
+  - `claude`：常驻 `query()` 流 + FIFO result 结算；`settingSources` 默认 `[]` 隔离用户 settings。
+  - `codex`：官方 app-server JSON-RPC（`turn/start` / `turn/steer`），不使用脆弱的 `Thread.run()` 薄壳。
+  - `opencode`：`OpenCode.create()` 进程内 SDK；`prompt` 异步入队后 `session.wait` + `message.list` 取回复。
+  - `dsh`：`@deepseek-ai/dsh-sdk-client` `DeepSeekHarness`；`profile`/`dsh_home` 显式配置；`close()` 回收子进程。
+  - SDK 缺包/缺导出/句柄缺方法都明确报错（契约探针）。
 
 ## 3. 参考项目：webmcp-coder `webmcp-subagent`（控制 web）
 
@@ -62,15 +65,15 @@
 - **路径沙箱与 diff 审阅**：realpath/软链校验、原子写、Unified Diff。
 
 落到 webdeck：
-- `chatpage.py` 的 `submit()` 用它的 baseline + 发送确认 + 重试 + 发送按钮就绪策略；`wait_for_turn()` 用它的「新增回复 + generating + stablePolls」快照等待（无 pending prompt 时）。
-- 有 pending prompt 时改走 AIweb2mcp 的浏览器内 observer（anchor 更准、Python 零轮询）。
-- `verifier.py` 的 workspace 路径边界 + `git apply --check` 对应它的路径沙箱/diff 审阅。
-- `input.py` 的拟人点击/打字/拖拽来自 AIweb2mcp，不改用 webmcp-coder 的普通 click/fill（那是更快但更机械的路径）。
+- `src/chatpage.ts` 的 `submit()` 用它的 baseline + 发送确认 + 重试 + 发送按钮就绪策略；`wait_for_turn()` 用它的「新增回复 + generating + stablePolls」快照等待（无 pending prompt 时）。
+- 有 pending prompt 时改走 AIweb2mcp 的浏览器内 observer（anchor 更准、浏览器内零轮询）。
+- `src/verifier.ts` 的 workspace 路径边界 + `git apply --check` 对应它的路径沙箱/diff 审阅。
+- `src/input.ts` 的拟人点击/打字/拖拽来自 AIweb2mcp，不改用 webmcp-coder 的普通 click/fill（那是更快但更机械的路径）。
 - 不搬：MCP 网关/Tunnel/OAuth/Tauri 桌面/平台适配器/自动点击「允许运行」确认框（webdeck 不做自动确认危险操作）。
 
 ## 4. 还没接的旧模块（后续里程碑接）
 
-- `upload_policy.py` / 附件完成态契约（`_wait_upload_ready` / 上传卡组件）→ 等落地文件上传时接。
+- AIweb2mcp `core/upload_policy.py` / 附件完成态契约（`_wait_upload_ready` / 上传卡组件）→ 等落地文件上传时接。
 - 平台模型/开关切换（`set_model` / `set_options` 两步法）→ 需要时接。
 - 会话续接（`new_chat` / `resume` / `goto_session`）→ 需要接管已有会话时接。
-- `archive.py` 归档适配器不相关，不接。
+- AIweb2mcp `core/archive.py` 归档适配器不相关，不接。

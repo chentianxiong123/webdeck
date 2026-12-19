@@ -7,3 +7,5 @@ __pycache__/
 state/
 config.local.toml
 *.log
+node_modules/
+.tsbuildinfo

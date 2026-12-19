@@ -34,6 +34,17 @@
 6. **失败显式**：不静默兜底；不确定就返回 `uncertain`，交回大脑。
 7. **合规**：仅自有账号、个人研究、合规自用；仓库不含站点适配与非公开风控对抗实现。
 
+## 运行
+
+```bash
+npm install --legacy-peer-deps --ignore-scripts   # Node >=22.18，原生跑 .ts
+npm test                 # node --test tests/*.test.ts
+npm run typecheck        # tsc --noEmit
+node src/cli.ts doctor --config config.toml
+node src/cli.ts parse <file>
+node src/cli.ts run --config config.toml
+```
+
 ## 文档
 
 | 文档 | 内容 |
@@ -50,4 +61,4 @@
 
 ## 状态
 
-Python 代码骨架已初始化（`webdeck/` + 39 个单测）；已移植 AIweb2mcp 已验证模块（observer/拟人输入/错误契约/平台选择器），并参考 agentlink 旧线 SDK 驱动方法（Driver 契约/模型信号/契约探针/会话漂移断言）接入 DeepSeek Harness Python SDK，以及 webmcp-coder 提交确认策略。旧 `mybilibili-java` 主线完整保留在分支 `legacy/mybilibili-java`。
+TypeScript 版已全部重写（`src/` + 37 个 node:test 测试）；五家本地 agent 官方 SDK 驱动（pi/claude/codex/opencode/dsh）全部对接（复用 agentlink 旧线驱动方法）；已移植 AIweb2mcp 已验证的 observer/拟人输入/错误契约/平台选择器，以及 webmcp-coder 提交确认策略。Python 旧版封存在 tag `v0.1.0-python`。旧 `mybilibili-java` 主线完整保留在分支 `legacy/mybilibili-java`。

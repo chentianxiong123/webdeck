@@ -1,0 +1,36 @@
+{
+  "name": "webdeck",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "真网页入口（CDP/浏览器）+ web 大模型大脑 + 本地小模型/agent 手脚",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "cli": "node src/cli.ts",
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.337",
+    "@deepseek-ai/cordis": "^4.1.0",
+    "@deepseek-ai/dsh-invariants": "^0.0.1-rc.1",
+    "@deepseek-ai/dsh-llm": "^0.0.1-rc.1",
+    "@deepseek-ai/dsh-sdk-client": "^0.0.1-rc.1",
+    "@deepseek-ai/dsh-sdk-protocol": "^0.0.1-rc.1",
+    "@deepseek-ai/dsh-session": "^0.0.1-rc.1",
+    "@earendil-works/pi-coding-agent": "^1.10.0",
+    "@openai/codex-sdk": "^0.175.0",
+    "@opencode/sdk": "^2.5.1",
+    "playwright": "^1.66.1",
+    "redis": "^6.4.0",
+    "smol-toml": "^1.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^5.9.0"
+  }
+}

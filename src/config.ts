@@ -1,0 +1,193 @@
+/** 配置加载（TOML）+ 校验（zod）+ 旧平台配置复用。字段名保持与 AIweb2mcp 一致（snake_case）。 */
+
+import fs from "node:fs";
+import path from "node:path";
+import { parse as parseToml } from "smol-toml";
+import { z } from "zod";
+import { ConfigError } from "./errors.ts";
+
+const BrowserCfg = z.object({
+  cdp_url: z.string().default("http://127.0.0.1:9222"),
+  page_url_contains: z.string().default(""),
+  platforms_data_path: z.string().default(""),
+  platform_key: z.string().default(""),
+  message_list_selector: z.string().default(""),
+  assistant_selector: z.string().default(""),
+  user_message_selector: z.string().default(""),
+  exclude_selectors: z.array(z.string()).default([]),
+  generating_selector: z.string().default(""),
+  done_text: z.string().default(""),
+  answer_max_len: z.number().int().positive().default(4000),
+  ready_selector: z.string().default(""),
+  logged_in_selector: z.string().default(""),
+  logged_out_selector: z.string().default(""),
+  login_url_contains: z.string().default(""),
+  input_selector: z.string().default(""),
+  send_selector: z.string().default(""),
+  poll_interval_s: z.number().positive().default(0.25),
+  stable_rounds: z.number().int().min(1).default(3),
+  fallback_stable_rounds: z.number().int().min(1).default(6),
+  turn_timeout_s: z.number().positive().default(180),
+  captcha_wait_s: z.number().min(0).default(60),
+  typing_max_len: z.number().int().min(4).max(200).default(15),
+  typing_delay_min_ms: z.number().int().min(5).max(2000).default(45),
+  typing_delay_max_ms: z.number().int().min(5).max(5000).default(180),
+}).strict();
+
+const ModelCfg = z.object({
+  base_url: z.string().default("http://127.0.0.1:8080/v1"),
+  model: z.string().default(""),
+  api_key: z.string().default(""),
+  timeout_s: z.number().positive().default(60),
+  temperature: z.number().default(0),
+}).strict();
+
+const AgentCfg = z.object({
+  mode: z.enum(["openai", "pi", "claude", "codex", "opencode", "dsh"]).default("openai"),
+  sandbox: z.boolean().default(true),
+  sandbox_dir: z.string().default(""),
+  model: z.string().default(""),
+  provider: z.string().default(""),
+  base_url: z.string().default(""),
+  api_key: z.string().default(""),
+  api: z.string().default(""),
+  headers: z.record(z.string(), z.string()).default({}),
+  env: z.record(z.string(), z.string()).default({}),
+  max_tokens: z.number().int().positive().nullable().default(null),
+  request_timeout_s: z.number().positive().nullable().default(null),
+  dsh_home: z.string().default(""),
+  profile: z.string().default("sdk-minimal"),
+  session_file: z.string().default(""),
+  permission_mode: z.string().default(""),
+  allowed_tools: z.array(z.string()).default([]),
+  disallowed_tools: z.array(z.string()).default([]),
+  setting_sources: z.array(z.string()).nullable().default(null),
+  claude_config_dir: z.string().default(""),
+  codex_home: z.string().default(""),
+  codex_sandbox: z.string().default(""),
+  codex_approval: z.string().default(""),
+  pi_tools: z.array(z.string()).default([]),
+  pi_exclude_tools: z.array(z.string()).default([]),
+  pi_no_tools: z.string().default(""),
+  opencode_config: z.record(z.string(), z.any()).default({}),
+}).strict();
+
+const SchedulerCfg = z.object({
+  max_concurrency: z.number().int().min(1).default(2),
+  max_rounds: z.number().int().min(1).default(2),
+  timeout_s: z.number().positive().default(60),
+  max_retries: z.number().int().min(0).max(3).default(1),
+}).strict();
+
+export type BrowserConfig = z.infer<typeof BrowserCfg>;
+export type ModelConfig = z.infer<typeof ModelCfg>;
+export type AgentConfig = z.infer<typeof AgentCfg>;
+export type SchedulerConfig = z.infer<typeof SchedulerCfg>;
+
+export interface AppConfig {
+  workspace: string;
+  state_dir: string;
+  fence_job: string;
+  fence_result: string;
+  browser: BrowserConfig;
+  model: ModelConfig;
+  agent: AgentConfig;
+  scheduler: SchedulerConfig;
+}
+
+const OLD_FIELD_MAP: Record<string, string> = {
+  input_selector: "input_selector",
+  send_selector: "send_selector",
+  message_list_selector: "message_list_selector",
+  answer_selector: "assistant_selector",
+  user_message_selector: "user_message_selector",
+  exclude_selectors: "exclude_selectors",
+  generating_selector: "generating_selector",
+  done_text: "done_text",
+  answer_max_len: "answer_max_len",
+  fallback_stable_rounds: "fallback_stable_rounds",
+  ready_selector: "ready_selector",
+  logged_in_selector: "logged_in_selector",
+  logged_out_selector: "logged_out_selector",
+};
+
+export function loadPlatformBrowserFields(dataPath: string, key: string): Record<string, unknown> {
+  let data: any;
+  try {
+    data = JSON.parse(fs.readFileSync(dataPath, "utf8"));
+  } catch (e: any) {
+    throw new ConfigError(`平台配置读取失败 ${dataPath}: ${e?.message || e}`);
+  }
+  if (!data || typeof data !== "object" || !(key in data)) {
+    throw new ConfigError(`平台配置里没有 key=${JSON.stringify(key)}: ${dataPath}`);
+  }
+  const p = data[key];
+  if (!p || typeof p !== "object") throw new ConfigError(`平台配置 ${key} 不是对象`);
+  const out: Record<string, unknown> = {};
+  for (const [oldKey, newKey] of Object.entries(OLD_FIELD_MAP)) {
+    const v = p[oldKey];
+    if (v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && v.length === 0)) out[newKey] = v;
+  }
+  return out;
+}
+
+export function defaultConfig(): AppConfig {
+  return {
+    workspace: process.cwd(),
+    state_dir: path.resolve("state"),
+    fence_job: "agentjob",
+    fence_result: "agentresult",
+    browser: BrowserCfg.parse({}),
+    model: ModelCfg.parse({}),
+    agent: AgentCfg.parse({}),
+    scheduler: SchedulerCfg.parse({}),
+  };
+}
+
+export function loadConfig(configPath?: string): AppConfig {
+  const cwd = process.cwd();
+  let baseDir = cwd;
+  let raw: Record<string, any> = {};
+  if (configPath) {
+    const abs = path.resolve(configPath);
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+      throw new ConfigError(`配置文件不存在: ${configPath}`);
+    }
+    baseDir = path.dirname(abs);
+    try {
+      raw = parseToml(fs.readFileSync(abs, "utf8")) as Record<string, any>;
+    } catch (e: any) {
+      throw new ConfigError(`配置文件读取失败: ${e?.message || e}`);
+    }
+  }
+
+  let rawBrowser: Record<string, any> = { ...(raw.browser || {}) };
+  if (rawBrowser.platform_key) {
+    const dataPathRaw = String(rawBrowser.platforms_data_path || "");
+    if (!dataPathRaw) {
+      throw new ConfigError("browser.platform_key 需要同时配置 browser.platforms_data_path");
+    }
+    const dataPath = path.isAbsolute(dataPathRaw) ? dataPathRaw : path.join(baseDir, dataPathRaw);
+    rawBrowser = { ...loadPlatformBrowserFields(dataPath, String(rawBrowser.platform_key)), ...rawBrowser };
+  }
+
+  try {
+    const browser = BrowserCfg.parse(rawBrowser);
+    const model = ModelCfg.parse(raw.model || {});
+    const agent = AgentCfg.parse(raw.agent || {});
+    const scheduler = SchedulerCfg.parse(raw.scheduler || {});
+    const toAbs = (p: string) => (path.isAbsolute(p) ? p : path.resolve(baseDir, p));
+    return {
+      workspace: toAbs(String(raw.workspace ?? cwd)),
+      state_dir: toAbs(String(raw.state_dir ?? "state")),
+      fence_job: String(raw.fence_job ?? "agentjob"),
+      fence_result: String(raw.fence_result ?? "agentresult"),
+      browser,
+      model,
+      agent,
+      scheduler,
+    };
+  } catch (e: any) {
+    throw new ConfigError(`配置非法: ${e?.message || e}`);
+  }
+}

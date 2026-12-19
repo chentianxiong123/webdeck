@@ -1,0 +1,132 @@
+#!/usr/bin/env node
+/** webdeck CLI：doctor / parse / run。 */
+
+import fs from "node:fs";
+import process from "node:process";
+import { makeClient } from "./agents.ts";
+import { CdpSession } from "./browser.ts";
+import { PlaywrightChatPage } from "./chatpage.ts";
+import { loadConfig, type AppConfig } from "./config.ts";
+import { WebDeckError } from "./errors.ts";
+import { WebDeckLoop } from "./loop.ts";
+import { parseAgentJob } from "./protocol.ts";
+import { StateStore } from "./state.ts";
+import { SubagentRunner } from "./subagent.ts";
+import { driverNames } from "./drivers/index.ts";
+
+const VERSION = "0.2.0";
+
+function cmdDoctor(args: string[]): number {
+  const cfgPath = argValue(args, "--config") || "config.toml";
+  const cfg = loadConfig(cfgPath);
+  const problems: string[] = [];
+  if (!fs.existsSync(cfg.workspace) || !fs.statSync(cfg.workspace).isDirectory()) {
+    problems.push(`workspace 不存在: ${cfg.workspace}`);
+  }
+  if (cfg.agent.mode === "openai" && !cfg.model.model) problems.push("model.model 未配置");
+  for (const name of ["assistant_selector", "input_selector", "send_selector"] as const) {
+    if (!(cfg.browser as any)[name]) problems.push(`browser.${name} 未配置`);
+  }
+  console.log(JSON.stringify(cfg, null, 2));
+  if (problems.length) {
+    console.error("配置待补:");
+    for (const p of problems) console.error(`- ${p}`);
+  }
+  return 0;
+}
+
+function cmdParse(args: string[]): number {
+  const file = args.find((a) => !a.startsWith("--"));
+  if (!file) {
+    console.error("用法: webdeck parse <file> [--fence agentjob]");
+    return 1;
+  }
+  const fence = argValue(args, "--fence") || "agentjob";
+  const text = fs.readFileSync(file, "utf8");
+  const job = parseAgentJob(text, fence);
+  if (!job) {
+    console.error("未找到 agentjob 块");
+    return 1;
+  }
+  console.log(JSON.stringify(job, null, 2));
+  return 0;
+}
+
+async function runAsync(cfg: AppConfig, maxRounds: number | null): Promise<number> {
+  const state = new StateStore(cfg.state_dir);
+  const client = makeClient(cfg);
+  const cdp = await CdpSession.open(cfg.browser);
+  try {
+    const page = new PlaywrightChatPage(cdp.page, cfg.browser);
+    const runner = new SubagentRunner(client, cfg.workspace);
+    const loop = new WebDeckLoop({
+      page,
+      config: cfg,
+      state,
+      execute: (task, upstream) => runner.execute(task, upstream),
+    });
+    const rounds = await loop.run(maxRounds);
+    console.log(`完成 ${rounds} 轮回灌`);
+    return 0;
+  } finally {
+    if (client.close) await client.close().catch(() => undefined);
+    await cdp.close();
+  }
+}
+
+function argValue(args: string[], name: string): string | undefined {
+  const i = args.indexOf(name);
+  if (i >= 0 && i + 1 < args.length) return args[i + 1];
+  const pref = `${name}=`;
+  const hit = args.find((a) => a.startsWith(pref));
+  return hit ? hit.slice(pref.length) : undefined;
+}
+
+function usage(): void {
+  console.log(`webdeck ${VERSION}
+
+真网页入口 + web 大模型大脑 + 本地小模型/agent 手脚
+
+用法:
+  webdeck doctor [--config config.toml]
+  webdeck parse <file> [--fence agentjob]
+  webdeck run [--config config.toml] [--max-rounds N]
+  webdeck --version
+
+可用本地 agent 驱动: openai(直接模型), ${driverNames().join(", ")}`);
+}
+
+async function main(): Promise<void> {
+  const argv = process.argv.slice(2);
+  if (!argv.length || argv.includes("--help") || argv.includes("-h")) {
+    usage();
+    return;
+  }
+  if (argv.includes("--version")) {
+    console.log(VERSION);
+    return;
+  }
+  const [cmd, ...rest] = argv;
+  let code = 0;
+  if (cmd === "doctor") code = cmdDoctor(rest);
+  else if (cmd === "parse") code = cmdParse(rest);
+  else if (cmd === "run") code = await (runAsync(
+    loadConfig(argValue(rest, "--config") || "config.toml"),
+    argValue(rest, "--max-rounds") ? Number(argValue(rest, "--max-rounds")) : null,
+  ));
+  else {
+    console.error(`未知命令: ${cmd}`);
+    usage();
+    code = 1;
+  }
+  process.exitCode = code;
+}
+
+main().catch((e: unknown) => {
+  if (e instanceof WebDeckError) {
+    console.error(`错误: ${e.message}`);
+  } else {
+    console.error(e);
+  }
+  process.exitCode = 1;
+});

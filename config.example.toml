@@ -9,8 +9,8 @@ fence_result = "agentresult"
 # 连接用户自己启动的真实 Chrome（--remote-debugging-port=127.0.0.1:9222 --user-data-dir=<非默认目录>）
 cdp_url = "http://127.0.0.1:9222"
 page_url_contains = ""
-# 可选：直接复用 AIweb2mcp 的 platforms_data.json 里某个平台的选择器（填了 platform_key 后，
-# 下面没显式写的选择器字段自动从旧平台配置取）
+
+# 可选：直接复用 AIweb2mcp 的 platforms_data.json 里某个平台的选择器
 platforms_data_path = ""
 platform_key = ""
 
@@ -26,7 +26,7 @@ ready_selector = ""
 input_selector = ""
 send_selector = ""
 
-# 登录态判定（任一命中报 NOT_LOGGED_IN）
+# 登录态判定
 logged_in_selector = ""
 logged_out_selector = ""
 login_url_contains = ""
@@ -51,13 +51,36 @@ temperature = 0.0
 
 [agent]
 # openai = 直接调本地模型（单次结构化调用）
-# dsh    = 用 DeepSeek Harness Python SDK 驱动本地 agent（有工具/沙箱）
+# pi | claude | codex | opencode | dsh = 用对应官方 SDK 驱动本地 agent（五家全接）
 mode = "openai"
+# 配置隔离（默认 true）：驱动配置/凭据放 state_dir/sandbox 或 sandbox_dir，不读用户真配置
+sandbox = true
+sandbox_dir = ""
+model = ""
+provider = ""
+base_url = ""
+api_key = ""
+api = ""
+headers = {}
+env = {}
+# dsh 专用（也可用 WEBDECK_DSH_* / DSH_* 环境变量）
 dsh_home = ""
 profile = "sdk-minimal"
-provider = "deepseek-official"
-model = ""
-# 可选（填了才传）：max_tokens / request_timeout_s / base_url / api_key
+# pi 专用：不填 = 内存 session（无记忆子代理）；填了才复用已有会话文件
+session_file = ""
+# 权限/工具（由我们显式配置，不继承用户）
+permission_mode = ""
+allowed_tools = []
+disallowed_tools = []
+setting_sources = []
+claude_config_dir = ""
+codex_home = ""
+codex_sandbox = ""
+codex_approval = ""
+pi_tools = []
+pi_exclude_tools = []
+pi_no_tools = ""
+opencode_config = {}
 
 [scheduler]
 max_concurrency = 2
