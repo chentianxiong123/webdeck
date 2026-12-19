@@ -98,14 +98,14 @@ test("messagesText / answerText 读取与错误", async () => {
       count: async () => 2,
       first: () => ({ waitFor: async () => undefined }),
       nth: (i: number) => ({
-        evaluate: async () => (i === 0 ? "hello" : "world"),
+        evaluate: async () => (sel === "ans" ? (i === 0 ? "hidden" : " answer ") : (i === 0 ? "hello" : "world")),
         isVisible: async () => i === 1,
         innerText: async () => (i === 0 ? "hidden" : " answer "),
       }),
       last: () => ({ innerText: async () => "last" }),
     }),
   };
-  assert.equal(await messagesText(fake, cfg), "hello world");
+  assert.equal(await messagesText(fake, cfg), "hello\nworld");
   assert.equal(await answerText(fake, cfg), "answer");
 
   const empty = { locator: () => ({ count: async () => 0, first: () => ({ waitFor: async () => undefined }) }) };

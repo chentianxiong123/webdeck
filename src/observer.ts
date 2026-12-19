@@ -209,9 +209,37 @@ export async function messagesText(page: any, cfg: BrowserConfig): Promise<strin
     );
     txt += `${part || ""}\n`;
   }
-  return normalize(txt);
+  return txt.trim();
 }
 
+async function elementTextWithBlocks(node: any, selector: string): Promise<string> {
+  const blocks: string[] = [];
+  if (selector) {
+    for (const code of [...node.querySelectorAll(selector)] as HTMLElement[]) {
+      const cls = String(code.className || "");
+      const m = /language-([\w-]+)/.exec(cls);
+      const lang = code.getAttribute("data-language") || (m ? m[1] : "");
+      if (!lang) continue;
+      const body = String(code.innerText ?? code.textContent ?? "").trim();
+      blocks.push("```" + lang + "\n" + body + "\n```");
+    }
+  }
+  const text = String(node.innerText ?? node.textContent ?? "").trim();
+  return blocks.length ? [text, ...blocks].join("\n\n") : text;
+}
+
+export async function readElementWithBlocks(el: any, codeBlockSelector: string): Promise<string> {
+  if (typeof el.evaluate === "function") {
+    try {
+      const out = await el.evaluate(elementTextWithBlocks, codeBlockSelector);
+      return String(out ?? "").trim();
+    } catch {
+      // fall through to innerText
+    }
+  }
+  const text = await el.innerText();
+  return String(text ?? "").trim();
+}
 export async function answerText(page: any, cfg: BrowserConfig): Promise<string> {
   const sel = cfg.assistant_selector;
   if (!sel) return "";
@@ -226,12 +254,12 @@ export async function answerText(page: any, cfg: BrowserConfig): Promise<string>
   for (let i = n - 1; i >= 0; i -= 1) {
     const el = loc.nth(i);
     try {
-      if (await el.isVisible()) return normalize(await el.innerText());
+      if (await el.isVisible()) return await readElementWithBlocks(el, cfg.code_block_selector);
     } catch {
       // 继续前一个
     }
   }
-  return normalize(await loc.last().innerText());
+  return readElementWithBlocks(loc.last(), cfg.code_block_selector);
 }
 
 export function extractAnswer(text: string, prompt: string, maxLen: number): string {

@@ -179,6 +179,7 @@ test("mock 网页压力测：多轮循环 + 慢回复 + 多任务扇出", { skip
       assert.equal(aiTexts[aiTexts.length - 1].trim(), "ALL_DONE");
       const audit = fs.readFileSync(path.join(cfg.state_dir, "audit.jsonl"), "utf8");
       assert.equal((audit.match(/"event":"job_done"/g) || []).length, ROUNDS);
+      assert.ok(!audit.includes('"event":"protocol_error"'), "多轮压力测不应出现协议错误（含换行被 normalize 掉的问题）");
     });
   } finally {
     await site.close();
@@ -215,6 +216,58 @@ test("mock 网页压力测：超长结果文本回灌（走 fill/粘贴 + 长 pr
       await page.locator(".ai-msg").nth(1).waitFor({ state: "visible" });
       const aiTexts = await page.locator(".ai-msg").allInnerTexts();
       assert.ok(aiTexts[aiTexts.length - 1].includes("长结果已收到"));
+    });
+  } finally {
+    await site.close();
+  }
+});
+
+
+test("mock 网页 E2E：Markdown 渲染成 <pre><code class=language-agentjob> DOM 块", { skip: !CHROME, timeout: 60000 }, async () => {
+  const site = await MockChatSite.start({
+    renderCodeBlocks: true,
+    initialMessages: [
+      { role: "user", text: "开始 DOM 块任务" },
+      { role: "ai", text: "任务如下\n\n" + jobBlock("r0", ["t0"]) },
+    ],
+    reply: (q, index) => {
+      if (index === 0) return "下一轮\n\n" + jobBlock("r1", ["t1"]);
+      return "DOM_ALL_DONE";
+    },
+  });
+  const dir = mkTmp();
+  try {
+    await withBrowser(async (browser) => {
+      const page = await browser.newPage();
+      await page.goto(site.url);
+      await page.locator(".ai-msg").first().waitFor({ state: "visible" });
+      // 确认页面确实是 DOM 代码块（innerText 没有 fence 标记）
+      assert.equal(await page.locator("pre code.language-agentjob").count(), 1);
+      assert.ok(!(await page.locator(".ai-msg").first().innerText()).includes("```agentjob"));
+      const chat = new PlaywrightChatPage(page, siteCfg());
+      const cfg = configFor(dir);
+      const called: string[] = [];
+      const loop = new WebDeckLoop({
+        page: chat,
+        config: cfg,
+        state: new StateStore(cfg.state_dir),
+        execute: async (task: Task) => {
+          called.push(task.id);
+          return item(task.id, "found", { summary: `dom-ok-${task.id}` });
+        },
+      });
+      const rounds = await loop.run(2);
+      assert.equal(rounds, 2);
+      assert.deepEqual(called, ["t0", "t1"]);
+      assert.equal(site.stats().requests, 2);
+      await page.locator(".ai-msg").nth(2).waitFor({ state: "visible" });
+      await page.waitForFunction(() => {
+        const nodes = document.querySelectorAll(".ai-msg");
+        return String(nodes[nodes.length - 1]?.textContent || "").includes("DOM_ALL_DONE");
+      });
+      assert.ok((await page.locator("pre code.language-agentjob").count()) >= 2);
+      const audit = fs.readFileSync(path.join(cfg.state_dir, "audit.jsonl"), "utf8");
+      assert.ok(!audit.includes('"event":"protocol_error"'));
     });
   } finally {
     await site.close();

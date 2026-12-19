@@ -25,9 +25,11 @@ export interface MockChatSiteOptions {
   initialMessages?: MockMessage[];
   delayMs?: number;
   reply?: (q: string, index: number) => string | Promise<string>;
+  /** true = 把 ```lang 代码块渲染成 <pre><code class="language-lang"> DOM（模拟真实 Markdown 渲染） */
+  renderCodeBlocks?: boolean;
 }
 
-const HTML_TEMPLATE = `<!doctype html>
+const HTML_TEMPLATE = String.raw`<!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><title>webdeck-mock</title>
 <style>
 *{box-sizing:border-box}
@@ -48,6 +50,7 @@ body{margin:0;background:#111;color:#eee;font:14px/1.5 sans-serif}
 <div id="composer"><div id="input" contenteditable="true"></div><button id="send-btn">↑</button></div>
 <script>
 const INIT = __INITIAL_MESSAGES__;
+const RENDER_CODE = __RENDER_CODE__;
 const box = document.getElementById('messages');
 const input = document.getElementById('input');
 const sendBtn = document.getElementById('send-btn');
@@ -55,7 +58,36 @@ const loading = document.getElementById('loading');
 function add(role, text) {
   const d = document.createElement('div');
   d.className = 'msg ' + (role === 'user' ? 'user-msg' : 'ai-msg');
-  d.textContent = text;
+  if (role === 'ai' && RENDER_CODE) {
+    const re = /\u0060\u0060\u0060([\w-]+)\n([\s\S]*?)\n\u0060\u0060\u0060/g;
+    let last = 0;
+    let found = false;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      found = true;
+      if (m.index > last) {
+        const t = document.createElement('div');
+        t.textContent = text.slice(last, m.index);
+        d.appendChild(t);
+      }
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      code.className = 'language-' + m[1];
+      code.textContent = m[2];
+      pre.appendChild(code);
+      d.appendChild(pre);
+      last = re.lastIndex;
+    }
+    if (!found) {
+      d.textContent = text;
+    } else if (last < text.length) {
+      const t = document.createElement('div');
+      t.textContent = text.slice(last);
+      d.appendChild(t);
+    }
+  } else {
+    d.textContent = text;
+  }
   box.appendChild(d);
   box.scrollTop = box.scrollHeight;
   return d;
@@ -98,6 +130,7 @@ export class MockChatSite {
   private messages: MockMessage[];
   private delayMs: number;
   private replyFn: (q: string, index: number) => string | Promise<string>;
+  private renderCodeBlocks: boolean;
   private inFlight = 0;
   private maxConcurrent = 0;
   private requests = 0;
@@ -108,6 +141,7 @@ export class MockChatSite {
     this.messages = [...(opts.initialMessages || [])];
     this.delayMs = opts.delayMs ?? 0;
     this.replyFn = opts.reply ?? ((q) => `mock回答：${q}`);
+    this.renderCodeBlocks = opts.renderCodeBlocks === true;
     this.server = http.createServer((req, res) => {
       void this.handle(req, res);
     });
@@ -137,10 +171,10 @@ export class MockChatSite {
       this.requests += 1;
       this.maxConcurrent = Math.max(this.maxConcurrent, this.inFlight);
       const rec: AskRecord = { start, end: 0, q };
+      const index = this.history.length;
       this.history.push(rec);
       try {
         if (this.delayMs > 0) await new Promise((r) => setTimeout(r, this.delayMs));
-        const index = this.history.length - 1;
         const answer = String(await this.replyFn(q, index));
         this.messages.push({ role: "user", text: q });
         this.messages.push({ role: "ai", text: answer });
@@ -167,7 +201,10 @@ export class MockChatSite {
       return;
     }
     if (req.method === "GET" && (url === "/" || url.startsWith("/?"))) {
-      const html = HTML_TEMPLATE.replace("__INITIAL_MESSAGES__", JSON.stringify(this.messages));
+      const initJson = JSON.stringify(this.messages).replace(/</g, "\\u003c");
+      const html = HTML_TEMPLATE
+        .replace("__INITIAL_MESSAGES__", initJson)
+        .replace("__RENDER_CODE__", this.renderCodeBlocks ? "true" : "false");
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(html);
       return;

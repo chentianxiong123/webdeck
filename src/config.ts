@@ -18,6 +18,7 @@ const BrowserCfg = z.object({
   generating_selector: z.string().default(""),
   done_text: z.string().default(""),
   answer_max_len: z.number().int().positive().default(4000),
+  code_block_selector: z.string().default("pre code"),
   ready_selector: z.string().default(""),
   logged_in_selector: z.string().default(""),
   logged_out_selector: z.string().default(""),

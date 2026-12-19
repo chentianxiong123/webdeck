@@ -111,10 +111,14 @@ gemini_url / session_import`（旧 server/session/import/Windows 启动器形态
 - 页面节点对齐 webdeck 选择器：`.user-msg` / `.ai-msg` / `#input` / `#send-btn` / `#loading.typing`
 - `POST /ask` 记录每个请求 start/end、requests、inFlight、maxConcurrent、history（证明串行/并发）
 - 支持初始消息、延迟回复、按轮次生成下一轮 `agentjob` 块（压力测多轮）
+- `tests/mock_chat_site.test.ts`：**mock 专项测试**（并发统计 maxConcurrent、延迟、reply 抛错 500、
+  `/messages`、初始消息渲染、`<\/script>` 转义、普通文本 vs `<pre><code class="language-agentjob">` DOM 两种模式）
 - `tests/e2e_mock_web.test.ts`：真实 Chrome（Playwright）跑端到端：
   1. 单轮：扫初始任务块 → 子任务 → 回灌 `[webdeck-result]` → 网页回复
-  2. 压力测：8 轮 × 2 子任务 + 40ms 慢回复 → 断言 8 轮、16 次执行、requests=8、**maxConcurrent=1**、无重复/乱序、最终 ALL_DONE
+  2. 压力测：8 轮 × 2 子任务 + 40ms 慢回复 → 断言 8 轮、16 次执行、requests=8、**maxConcurrent=1**、无重复/乱序、零 protocol_error、最终 ALL_DONE
   3. 超长结果文本（~2700 字）回灌 → fill/粘贴 + 长 prompt 锚定成功、网页回复正常
+  4. **代码块 DOM 模式**：`renderCodeBlocks: true` 把 fenced 块渲染成 `<pre><code class="language-agentjob">`（innerText 无 fence 标记），Webdeck 仍能扫块并跑完 2 轮回灌
+- 修复：`answerText/messagesText` 不再把换行 normalize 掉（否则 Markdown 代码块/多轮解析会重复绕一圈）；新增 `code_block_selector`（默认 `pre code`）从 DOM 代码块重建 fenced 文本。
 
 **未接的旧 web 能力**（不再作为 web 层重点）：模型/开关切换、上传文件图片、会话续接/new_chat/
 session_alive、任务闸门/平台冷却锁。

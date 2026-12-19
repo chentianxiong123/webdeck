@@ -59,16 +59,29 @@ export class PlaywrightChatPage implements ChatPage {
     const cfg = this.config;
     const sel = cfg.message_list_selector || cfg.assistant_selector;
     try {
-      const data = await this.page.evaluate((selector: string) => {
-        const nodes = [...document.querySelectorAll(selector)] as HTMLElement[];
-        if (!nodes.length) return { count: 0, latestText: "" };
-        const visible = nodes.filter((e) => e.offsetWidth > 0 && e.offsetHeight > 0 &&
-          getComputedStyle(e).display !== "none" && getComputedStyle(e).visibility !== "hidden");
-        const pool = visible.length ? visible : nodes;
-        const last = pool[pool.length - 1];
-        const text = (last.innerText ?? last.textContent ?? "").trim();
-        return { count: nodes.length, latestText: text };
-      }, sel);
+      const data = await this.page.evaluate(
+        ([selector, codeSel]: [string, string]) => {
+          const nodes = [...document.querySelectorAll(selector)] as HTMLElement[];
+          if (!nodes.length) return { count: 0, latestText: "" };
+          const visible = nodes.filter((e) => e.offsetWidth > 0 && e.offsetHeight > 0 &&
+            getComputedStyle(e).display !== "none" && getComputedStyle(e).visibility !== "hidden");
+          const pool = visible.length ? visible : nodes;
+          const last = pool[pool.length - 1];
+          const text = (last.innerText ?? last.textContent ?? "").trim();
+          const blocks: string[] = [];
+          if (codeSel) {
+            for (const code of [...last.querySelectorAll(codeSel)] as HTMLElement[]) {
+              const m = /language-([\w-]+)/.exec(String(code.className || ""));
+              const lang = code.getAttribute("data-language") || (m ? m[1] : "");
+              if (!lang) continue;
+              const body = (code.innerText ?? code.textContent ?? "").trim();
+              blocks.push("```" + lang + "\n" + body + "\n```");
+            }
+          }
+          return { count: nodes.length, latestText: blocks.length ? [text, ...blocks].join("\n\n") : text };
+        },
+        [sel, cfg.code_block_selector || ""],
+      );
       return [Number(data?.count || 0), String(data?.latestText || "")];
     } catch {
       return [0, ""];
