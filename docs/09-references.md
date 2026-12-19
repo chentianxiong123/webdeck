@@ -93,23 +93,28 @@
 - `fake_provider_server.ts` + `fake_provider.ts`：假多协议 LLM 供应商（OpenAI `/v1/chat/completions`、Anthropic `/v1/messages`、Codex `/v1/responses`，都支持流式 SSE），记录命中到 hits JSON；测试零真 token、零真模型。
 - 测试：`tests/sandbox.test.ts`（隔离/逃逸/超时强杀/dispose 幂等）、`tests/fake_provider.test.ts`（三协议可达+命中）、`tests/driver_sandbox.test.ts`（Pi/Claude/Codex 在沙箱里读种子会话的 describeModel/history）。
 
-## 6. web 侧测试与模块（webmcp-coder，测试目录被裁剪后按文档+源码重建）
+## 6. web 层收口与 mock 网页框架
 
-ref-project 的 webmcp-coder 测试目录在入库裁剪时被删，但 `docs/模块设计/网页子代理插件.md` 记录了
-原测试清单；已按其文档+源码移植模块并重建测试：
+按「入口就是 web」的方向收口：**web 层只保留两件事——扫网页任务块、回灌结果**。
+之前从 webmcp-coder 移植的 `session_pool / prompt_builder / helpers / windows_launch /
+gemini_url / session_import`（旧 server/session/import/Windows 启动器形态）不属于这两件事，
+已从 `src/` 与测试中移除；相关测试重点改为：
 
-| 模块（`src/web/`） | 来源 | 测试 |
-|---|---|---|
-| `session_pool.ts` | `sessions/session-pool.ts` | `tests/web_pool_prompt.test.ts`：同 sessionId 严格 FIFO 串行、跨 session 并行、抛错后队列恢复计数清零；IdleEvictionTracker active 期间不回收、嵌套计数、touch 重置、超时边界、onEvict 失败可重试、unregister/start/stop |
-| `prompt_builder.ts` | `sessions/prompt-builder.ts` | 新会话完整约束/权限/项目/URL/task 模式、续接精简格式、无权限特例、buildSessionTitle 首行/空/截断 |
-| `helpers.ts` | `sessions/helpers.ts` | 工具日志按时间正序、结果摘要 140 截断/空、自动确认计数、Zod issue 格式化、hasPersistedBrowserProfile |
-| `windows_launch.ts` | `browser/windows-launch.ts` | Win32 参数转义（空/空格/引号/尾部反斜杠）、参数列表、WinSta0\Default 判定、非交互桌面提示、PowerShell 输出解析、启动脚本关键段 |
-| `gemini_url.ts` | `providers/gemini-web/history-reader.ts` | 对话编号/多账号链接规范化与拒绝、ID 提取、页面标题清理、历史消息裁剪/索引/turnCount/latestReply |
-| `session_import.ts` | `sessions/session-import.ts`（纯函数） | URL 规范化匹配、同项目匹配跳过 closed/null、接管标题回退、标题/状态/进度推导 |
-| `src/browser.ts` | CDP 入口 + AIweb2mcp STEALTH | `tests/browser.test.ts`：按 URL 片段选页、不新开 tab、无匹配/无上下文/连接失败报错并断开、close 断开 |
+- `tests/chatpage.test.ts`：输入框/发送键就绪、提交确认（用户消息数/回答数/生成信号/输入清空）、
+  登录失效、快照稳定等待、pendingPrompt observer 路径、长文 fill/短文 typing
+- `tests/input_observer.test.ts`：CDP 拟人点击（轨迹/失败同坐标兜底）、逐字输入、拖拽、
+  observer 完成判定/验证码/超时/文本提取
+- `tests/browser.test.ts`：CDP 选页（不新开 tab）、无匹配/无上下文/连接失败报错并断开
 
-**未移植**（AIweb2mcp 侧对应测试，等对应能力接进 webdeck 再加）：
-- `set_model` / `set_options` 两步法模型档切换（原 `test_driver_logic.py`）
-- 上传文件/图片拖拽与完成态契约（原 `test_upload_file.py` / `test_upload_policy.py`）
-- 会话续接/new_chat/session_alive（原 `test_session_lifecycle.py`）
-- 任务闸门/平台冷却锁（原 `test_task_gate.py` / `test_scheduler.py`）
+**mock 网页框架（借用自 AIweb2mcp `tests/mock_llm_site.py`）**：
+`tests/helpers/mock_chat_site.ts` — TS 版真后端 + 真 DOM mock 聊天站：
+- 页面节点对齐 webdeck 选择器：`.user-msg` / `.ai-msg` / `#input` / `#send-btn` / `#loading.typing`
+- `POST /ask` 记录每个请求 start/end、requests、inFlight、maxConcurrent、history（证明串行/并发）
+- 支持初始消息、延迟回复、按轮次生成下一轮 `agentjob` 块（压力测多轮）
+- `tests/e2e_mock_web.test.ts`：真实 Chrome（Playwright）跑端到端：
+  1. 单轮：扫初始任务块 → 子任务 → 回灌 `[webdeck-result]` → 网页回复
+  2. 压力测：8 轮 × 2 子任务 + 40ms 慢回复 → 断言 8 轮、16 次执行、requests=8、**maxConcurrent=1**、无重复/乱序、最终 ALL_DONE
+  3. 超长结果文本（~2700 字）回灌 → fill/粘贴 + 长 prompt 锚定成功、网页回复正常
+
+**未接的旧 web 能力**（不再作为 web 层重点）：模型/开关切换、上传文件图片、会话续接/new_chat/
+session_alive、任务闸门/平台冷却锁。
