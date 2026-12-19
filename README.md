@@ -50,4 +50,4 @@
 
 ## 状态
 
-Python 代码骨架已初始化（`webdeck/` + 34 个单测）；已移植 AIweb2mcp 已验证模块（observer/拟人输入/错误契约/平台选择器），并接 DeepSeek Harness Python SDK 与 webmcp-coder 提交确认策略。旧 `mybilibili-java` 主线完整保留在分支 `legacy/mybilibili-java`。
+Python 代码骨架已初始化（`webdeck/` + 39 个单测）；已移植 AIweb2mcp 已验证模块（observer/拟人输入/错误契约/平台选择器），并参考 agentlink 旧线 SDK 驱动方法（Driver 契约/模型信号/契约探针/会话漂移断言）接入 DeepSeek Harness Python SDK，以及 webmcp-coder 提交确认策略。旧 `mybilibili-java` 主线完整保留在分支 `legacy/mybilibili-java`。

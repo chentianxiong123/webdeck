@@ -14,26 +14,41 @@
 | `webdeck/profiles.py` | `core/config.py` Provider / `platforms_data.json` | 旧平台选择器字段映射进 `BrowserConfig`（`platform_key` 一键复用已实测选择器） |
 | `BrowserConfig` 字段 | `core/config.py` Provider | 字段名对齐 `message_list_selector` / `answer_selector→assistant_selector` / `user_message_selector` / `exclude_selectors` / `generating_selector` / `done_text` / `answer_max_len` / `fallback_stable_rounds` / 拟人打字参数 |
 
-## 2. 参考项目 A：DeepSeek Harness Python SDK（SDK 控制本地 agent）
+## 2. 用户自己的项目：agentlink（SDK 控制本地 agent 的方法）
 
-位置：`ref-project/agent/deepseek-harness/python/sdk`
+位置：`/home/a1/agentlink`（现行主线已改为插件模式；旧线 SDK 直驱整套代码/文档归档在
+`archive/old/`，必须去那里看 SDK 控制方法）。
 
-读到的关键机制：
-- `DeepSeekHarness(dsh_home=..., cwd=..., profile=..., provider=..., model=...)` 懒启动子进程；必须显式 `dsh_home`（不发现 `~/.dsh`）。
-- `harness.run(input, session_id=...)` 返回 `RunResult(session_id, final_response, finish_reason, events, notifications)`；`session_id` 复用才延续历史，新 id = 新会话。
-- `profile="sdk-minimal"` 提供持久 shell/read_image/本地执行/JSONL 会话；权限预设通过 profile/`resume_session(options)` 配置。
-- 协议/传输失败抛 `SdkProtocolError`；`finish_reason` 不是 `completed` 要当失败。
-- 同步 SDK 调用会阻塞，需要放线程。
+关键文档与代码：
+- `archive/old/docs/EXPERIENCE-sdk-drive.md`：Pi SDK 四步驱动（建 session → prompt → 拿回复 →
+  dispose，上下文连续）；`SessionManager.open()` 复用已有会话；`continueSession` 新版 SDK 不读。
+- `archive/old/docs/DECISION-official-sdk-integration.md`：五家官方 SDK 横评（Pi/OpenCode 进程内；
+  Claude/Codex/DSH 是 spawn+stdio 监督层）；官方 SDK 是唯一稳定集成路径。
+- `archive/old/docs/DECISION-model-signal.md`：模型来源归一化 `pin > inherited > default`，
+  `describeModel()` 报实际模型，禁止宿主 `PI_MODEL` 泄漏覆盖用户模型。
+- `archive/old/docs/DECISION-runtime-isolation.md`：配置完全隔离（不读用户真配置；只复制凭据/软链会话），
+  工具/权限/模型由我们显式配置。
+- `archive/old/src/drivers/{pi,claude,codex,dsh,opencode}.js` + `drivers/index.js`：统一 `Driver`
+  接口 `{name, create, drive, history?, describeModel?, dispose}`。
+- `archive/old/src/driver-contracts.js`：SDK 导出的契约探针（升级改导出名时"装好就报警"）。
+- 实战坑（五家打假供应商 test）：Pi `auth.json` 形状/`models.json` schema/`PI_CODING_AGENT_DIR`/
+  SSE；Claude `~/.claude/settings.json` env 优先级高→`settingSources: []`；OpenCode 自定义 provider
+  写 `opencode.json`、`Model.Ref`、`prompt` 异步入队要 wait+message.list；Codex `CODEX_HOME/config.toml`；
+  DSH `DEEPSEEK_BASE_URL`/`DSH_HOME` + 流式 SSE 完整序列。
 
-落到 webdeck（`webdeck/dsh_agent.py`）：
-- 与 `LocalModelClient` 同一个 `chat_json()` 接口，`agent.mode="dsh"` 即可切换。
-- **每个任务用新 `session_id`**（不 resume、无记忆），用完即弃。
-- `dsh_home` / `cwd=workspace` / `profile` / `provider` / `model` 全部显式配置；缺依赖或缺 home 明确报错。
-- `finish_reason` 非 completed 抛 `SubagentError`。
-- 同步 `harness.run` 放 `asyncio.to_thread`，并用锁串行使用单个 harness 进程。
-- 未接：持久恢复、权限审批回调、插件安装、Office（当前不需要）。
+已落到 webdeck：
+- `webdeck/drivers.py`：统一 `AgentDriver` 协议 + `ModelRef`（`normalize_model`/`same_model`）+
+  `extract_last_assistant_text` + SDK/句柄契约探针 `probe_sdk_contract`/`probe_handle_contract`。
+- `webdeck/dsh_agent.py`：`DshDriver` + `DshClient`（官方 Python SDK）：
+  - 每个任务新 `session_id`（无记忆）；若 SDK 返回的 `session_id` 与请求不一致 → 报"会话漂移"错误
+    （同 agentlink `[pi] 会话 id 漂移` 断言）。
+  - 必须显式 `dsh_home`（或 `DSH_HOME`）/`cwd`/`profile`/`provider`/`model`，不发现 `~/.dsh`。
+  - `finish_reason` 非 `completed` → 失败；`final_response` 为空时用事件流 `extract_last_assistant_text` 兜底。
+  - SDK 缺包/缺导出/句柄缺方法都明确报错（契约探针）；同步调用丢线程+锁串行。
+- 未接：Pi/Claude/Codex/OpenCode 四家的驱动实现（接口已就位；需要时按 agentlink `drivers/*.js`
+  的同样契约补，Python 侧可经 Node 子进程桥或直接 SDK）。
 
-## 3. 参考项目 B：webmcp-coder `webmcp-subagent`（控制 web）
+## 3. 参考项目：webmcp-coder `webmcp-subagent`（控制 web）
 
 位置：`ref-project/webmcp-coder/plugins/webmcp-subagent/src`
 

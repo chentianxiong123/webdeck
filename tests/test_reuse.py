@@ -12,9 +12,15 @@ from webdeck.waiting import wait_until
 
 
 class _Result:
-    def __init__(self, final_response: str, finish_reason: str = "completed") -> None:
+    def __init__(
+        self,
+        final_response: str,
+        finish_reason: str = "completed",
+        session_id: str | None = None,
+    ) -> None:
         self.final_response = final_response
         self.finish_reason = finish_reason
+        self.session_id = session_id
 
 
 class FakeHarness:
@@ -24,7 +30,7 @@ class FakeHarness:
 
     def run(self, prompt: str, *, session_id: str) -> _Result:
         self.calls.append((session_id, prompt))
-        return _Result(json.dumps({"task_id": "t1", "status": "not_found"}))
+        return _Result(json.dumps({"task_id": "t1", "status": "not_found"}), session_id=session_id)
 
     def close(self) -> None:
         self.closed = True
@@ -58,7 +64,7 @@ def test_dsh_client_uses_fresh_session_and_parses_json():
 def test_dsh_client_error_finish_reason():
     class BadHarness(FakeHarness):
         def run(self, prompt: str, *, session_id: str) -> _Result:
-            return _Result("boom", finish_reason="error")
+            return _Result("boom", finish_reason="error", session_id=session_id)
 
     client = DshClient(AgentConfig(mode="dsh"), "/tmp", harness_factory=lambda **_: BadHarness())
     with pytest.raises(SubagentError):
