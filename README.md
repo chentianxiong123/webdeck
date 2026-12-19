@@ -46,7 +46,8 @@
 | [docs/06-local-subagents.md](docs/06-local-subagents.md) | 本地小模型子代理契约、提示词铁律、扇出粒度 |
 | [docs/07-security.md](docs/07-security.md) | 威胁模型、注入、隔离、白名单、审计 |
 | [docs/08-roadmap.md](docs/08-roadmap.md) | MVP 里程碑、验收判据、未决问题 |
+| [docs/09-references.md](docs/09-references.md) | 两个参考项目的借鉴点与模块对应 |
 
 ## 状态
 
-筹备中，主线待开发。旧 `mybilibili-java` 主线完整保留在分支 `legacy/mybilibili-java`。
+Python 代码骨架已初始化（`webdeck/` + 27 个单测）；M1 起接真实浏览器与本地小模型。旧 `mybilibili-java` 主线完整保留在分支 `legacy/mybilibili-java`。

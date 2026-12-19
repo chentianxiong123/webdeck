@@ -83,7 +83,7 @@
 {
   "id": "round-1",
   "results": [
-    { "task_id": "t1", "status": "found", "summary": "…", "artifacts": ["relative/path"], "questions": [] }
+    { "task_id": "t1", "status": "found", "summary": "…", "artifacts": ["relative/path"], "questions": [], "evidence": [] }
   ]
 }
 ```

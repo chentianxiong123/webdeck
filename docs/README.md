@@ -10,5 +10,6 @@
 6. [06-local-subagents.md](06-local-subagents.md) — 本地小模型契约
 7. [07-security.md](07-security.md) — 安全与合规边界
 8. [08-roadmap.md](08-roadmap.md) — 里程碑与未决问题
+9. [09-references.md](09-references.md) — 参考项目借鉴点
 
 约定：文档只写机制与坑，不写个人机器路径与时间流水；不含站点适配与绕过风控的实现。
