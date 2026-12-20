@@ -25,6 +25,15 @@ export function extractFencedBlocks(text: string, lang: string): string[] {
   return out;
 }
 
+export function extractAllFencedBlocks(text: string): Array<{ lang: string; body: string }> {
+  const normalized = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const re = /^```([^\n]*)\n([\s\S]*?)\n```[ \t]*$/gm;
+  const out: Array<{ lang: string; body: string }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(normalized)) !== null) out.push({ lang: m[1].trim(), body: m[2].trim() });
+  return out;
+}
+
 function decodeValue(raw: string): string {
   const t = raw.trim();
   if (t.startsWith('"')) {
@@ -63,23 +72,29 @@ function quote(v: string): string {
  * scope = src/auth.ts
  * ```
  */
-export function parseAgentJob(text: string, fenceLang = "agentjob"): AgentJob | null {
-  const blocks = extractFencedBlocks(text, fenceLang);
-  if (!blocks.length) return null;
-  if (blocks.length > 1) throw new ProtocolError(`一次只允许一个 ${fenceLang} 块`);
+export function parseAgentJob(text: string, _fenceLang = "agentjob"): AgentJob | null {
+  const all = extractAllFencedBlocks(text);
+  if (!all.length) return null;
+  const candidates = all.filter(
+    (b) => b.lang.toLowerCase() === "agentjob" || /^\s*(?:task|scope)\s*=/m.test(b.body),
+  );
+  if (!candidates.length) return null;
+  if (candidates.length > 1) {
+    throw new ProtocolError("一次只允许一个任务块；请只保留一个 ```agentjob 围栏块，块内只写 task 和 scope 两行");
+  }
   const out: Record<string, any> = {};
-  for (const raw of blocks[0].split("\n")) {
+  for (const raw of candidates[0].body.split("\n")) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
     const m = /^([A-Za-z_][\w.]*)\s*=\s*(.*)$/.exec(line);
-    if (!m) throw new ProtocolError(`不是 key = value 行: ${line}`);
+    if (!m) throw new ProtocolError(`任务块格式不对：应为 key = value 行（只允许 task 和 scope）: ${line}`);
     const key = m[1];
-    if (key !== "task" && key !== "scope") throw new ProtocolError(`未知字段 ${key}`);
+    if (key !== "task" && key !== "scope") throw new ProtocolError(`任务块格式不对：未知字段 ${key}（只允许 task 和 scope）`);
     if (out[key] !== undefined) throw new ProtocolError(`字段 ${key} 重复`);
     out[key] = decodeValue(m[2]);
   }
   const parsed = AgentJobSchema.safeParse(out);
-  if (!parsed.success) throw new ProtocolError(`${fenceLang} 块不符合格式: ${parsed.error.message}`);
+  if (!parsed.success) throw new ProtocolError(`任务块格式不对：必须包含 task，可选 scope（${parsed.error.message}）`);
   return parsed.data;
 }
 

@@ -15,6 +15,7 @@ export class WebDeckLoop {
   private stopped = false;
   private stopResolve: (() => void) | null = null;
   private restored = false;
+  private reminded = new Set<string>();
 
   constructor(opts: { page: ChatPage; config: AppConfig; state: StateStore; execute: TaskExecutor }) {
     this.page = opts.page;
@@ -49,6 +50,13 @@ export class WebDeckLoop {
     } catch (e: any) {
       if (e instanceof ProtocolError) {
         this.state.audit("protocol_error", { turn_key: turn.key, error: e.message });
+        if (!this.reminded.has(turn.key)) {
+          this.reminded.add(turn.key);
+          const reminder = "上一条任务块格式不对：" + e.message +
+            "。请只重新输出一个正确任务块：第一行 ```agentjob，最后一行 ```，块内只写 task = ... 和 scope = ... 两行，不要 JSON、不要解释。";
+          await this.page.submit(reminder);
+          this.state.audit("format_reminder_sent", { turn_key: turn.key });
+        }
         return null;
       }
       throw e;

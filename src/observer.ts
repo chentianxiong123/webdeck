@@ -218,9 +218,9 @@ async function elementTextWithBlocks(node: any, selector: string): Promise<strin
     for (const code of [...node.querySelectorAll(selector)] as HTMLElement[]) {
       const cls = String(code.className || "");
       const m = /language-([\w-]+)/.exec(cls);
-      const lang = code.getAttribute("data-language") || (m ? m[1] : "");
-      if (!lang) continue;
+      const lang = code.getAttribute("data-language") || (m ? m[1] : "text");
       const body = String(code.innerText ?? code.textContent ?? "").trim();
+      if (!body) continue;
       blocks.push("```" + lang + "\n" + body + "\n```");
     }
   }

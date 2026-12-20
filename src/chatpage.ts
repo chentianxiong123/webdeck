@@ -226,9 +226,9 @@ export class PlaywrightChatPage implements ChatPage {
           if (codeSel) {
             for (const code of [...last.querySelectorAll(codeSel)] as HTMLElement[]) {
               const m = /language-([\w-]+)/.exec(String(code.className || ""));
-              const lang = code.getAttribute("data-language") || (m ? m[1] : "");
-              if (!lang) continue;
+              const lang = code.getAttribute("data-language") || (m ? m[1] : "text");
               const body = (code.innerText ?? code.textContent ?? "").trim();
+              if (!body) continue;
               blocks.push("```" + lang + "\n" + body + "\n```");
             }
           }
