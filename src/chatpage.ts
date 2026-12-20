@@ -2,7 +2,7 @@
 
 import crypto from "node:crypto";
 import type { BrowserConfig } from "./config.ts";
-import { BrowserError, LoginExpiredError, SessionLostError, SelectorError } from "./errors.ts";
+import { BrowserError, LoginExpiredError, SessionLostError, SelectorError, WebDeckError } from "./errors.ts";
 import { humanClick, humanType, withInputGuard } from "./input.ts";
 import { isSelectorVisible, waitAnswer } from "./observer.ts";
 import { sleep } from "./waiting.ts";
@@ -202,6 +202,7 @@ export class PlaywrightChatPage implements ChatPage {
       try {
         await waitAnswer(this.page, this.config, prompt);
       } catch (e: any) {
+        if (e instanceof WebDeckError) throw e;
         throw new BrowserError(`等待回灌后回复完成失败: ${e?.message || e}`);
       }
     }

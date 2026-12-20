@@ -94,7 +94,12 @@ export class WebDeckLoop {
           this.formatReminderCount += 1;
           const reminder = "上一条任务块格式不对：" + e.message +
             "。请只重新输出一个正确任务块：第一行 ```agentjob，最后一行 ```，块内只写 task = ... 和 scope = ... 两行，不要 JSON、不要解释。";
-          await this.page.submit(reminder);
+          const sendReminder = async () => {
+            await this.page.submit(reminder);
+            if (typeof (this.page as any).waitIdle === "function") await (this.page as any).waitIdle();
+          };
+          if (this.roundLock) await this.roundLock(sendReminder);
+          else await sendReminder();
           this.state.audit("format_reminder_sent", { turn_key: turn.key, count: this.formatReminderCount });
         }
         return null;
