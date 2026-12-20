@@ -226,7 +226,7 @@ export function serializeConfigToml(cfg: AppConfig): string {
     lines.push("", `[${section}]`);
     const obj = cfg[section] as Record<string, unknown>;
     for (const [k, v] of Object.entries(obj)) {
-      if (v === undefined) continue;
+      if (v === undefined || v === null) continue;
       lines.push(`${k} = ${tomlValue(v)}`);
     }
   }

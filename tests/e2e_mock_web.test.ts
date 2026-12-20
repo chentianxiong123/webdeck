@@ -146,3 +146,80 @@ test("mock 网页 E2E：DOM 渲染 <pre><code class=language-agentjob> 也能扫
     await site.close();
   }
 });
+
+test("mock 网页 E2E：格式错 → 自动提醒 → 模型纠正 → 执行回灌", { skip: !CHROME, timeout: 40000 }, async () => {
+  const initial: MockMessage[] = [
+    { role: "user", text: "开始" },
+    { role: "ai", text: "```agentjob\ntask = 格式错的任务\nextra = bad\n```" },
+  ];
+  const site = await MockChatSite.start({
+    initialMessages: initial,
+    reply: (q) => {
+      if (q.includes("格式不对")) return renderAgentJobBlock({ task: "纠正后的任务", scope: "src/b.ts" });
+      return "收到结果";
+    },
+  });
+  const dir = mkTmp();
+  try {
+    await withBrowser(async (browser) => {
+      const page = await browser.newPage();
+      await page.goto(site.url);
+      await page.locator(".ai-msg").first().waitFor({ state: "visible" });
+      const chat = new PlaywrightChatPage(page, siteCfg());
+      const cfg = configFor(dir);
+      const seen: any[] = [];
+      const loop = new WebDeckLoop({
+        page: chat, config: cfg, state: new StateStore(cfg.state_dir),
+        execute: async (task) => { seen.push(task); return `修正结果:${task.task}`; },
+      });
+      assert.equal(await loop.run(1), 1);
+      const stats = site.stats();
+      assert.equal(stats.requests, 2);
+      assert.match(stats.history[0].q, /格式不对/);
+      assert.ok(stats.history[1].q.includes("修正结果:纠正后的任务"));
+      assert.equal(seen.length, 1);
+      assert.equal(seen[0].scope, "src/b.ts");
+    });
+  } finally {
+    await site.close();
+  }
+});
+
+test("mock 网页 E2E：连续多轮回灌链（每轮回灌触发下一轮任务块）", { skip: !CHROME, timeout: 90000 }, async () => {
+  const initial: MockMessage[] = [
+    { role: "user", text: "开始" },
+    { role: "ai", text: "先派第一轮\n\n" + renderAgentJobBlock({ task: "第1轮", scope: "s" }) },
+  ];
+  const site = await MockChatSite.start({
+    initialMessages: initial,
+    delayMs: 10,
+    reply: (_q, index) => {
+      if (index < 2) return renderAgentJobBlock({ task: `第${index + 2}轮`, scope: "s" });
+      return "全部完成";
+    },
+  });
+  const dir = mkTmp();
+  try {
+    await withBrowser(async (browser) => {
+      const page = await browser.newPage();
+      await page.goto(site.url);
+      await page.locator(".ai-msg").first().waitFor({ state: "visible" });
+      const chat = new PlaywrightChatPage(page, siteCfg());
+      const cfg = configFor(dir);
+      const seen: string[] = [];
+      const loop = new WebDeckLoop({
+        page: chat, config: cfg, state: new StateStore(cfg.state_dir),
+        execute: async (task) => { seen.push(task.task); return `结果:${task.task}`; },
+      });
+      assert.equal(await loop.run(3), 3);
+      assert.deepEqual(seen, ["第1轮", "第2轮", "第3轮"]);
+      const stats = site.stats();
+      assert.equal(stats.requests, 3);
+      assert.ok(stats.history.every((h) => h.q.startsWith("[webdeck-result]")));
+      assert.ok(stats.history[0].q.includes("结果:第1轮"));
+      assert.ok(stats.history[2].q.includes("结果:第3轮"));
+    });
+  } finally {
+    await site.close();
+  }
+});

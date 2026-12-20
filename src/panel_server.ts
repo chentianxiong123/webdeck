@@ -1,6 +1,7 @@
 /** 浏览器插件控制面板的本地 HTTP 服务：状态/配置读写 + 启动/停止 web 循环。 */
 
 import crypto from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
 import process from "node:process";
 import { CdpSession } from "./browser.ts";
@@ -173,10 +174,13 @@ export class PanelServer {
         const next = mergePatch(this.cfg, patch);
         // 写盘后重新用 loadConfig 校验，失败则回滚
         const old = this.cfg;
+        const oldText = fs.existsSync(this.configPath) ? fs.readFileSync(this.configPath, "utf8") : null;
         try {
           saveConfigToml(next, this.configPath);
           this.cfg = loadConfig(this.configPath);
         } catch (e) {
+          if (oldText === null) fs.rmSync(this.configPath, { force: true });
+          else fs.writeFileSync(this.configPath, oldText, "utf8");
           this.cfg = old;
           throw e;
         }

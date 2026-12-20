@@ -45,20 +45,22 @@ export function buildDriverOptions(cfg: AppConfig): any {
 export class DriverClient implements WorkerClient {
   private mode: string;
   private driverOpts: any;
+  private loader: (mode: string) => Promise<AgentDriver>;
   private driver: AgentDriver | null = null;
   private session: any = null;
   private busy = false;
 
-  constructor(mode: string, driverOpts: any) {
+  constructor(mode: string, driverOpts: any, loader: (mode: string) => Promise<AgentDriver> = getDriver) {
     this.mode = mode;
     this.driverOpts = driverOpts;
+    this.loader = loader;
   }
 
   async chat(system: string, user: string, _opts?: { maxTokens?: number | null }): Promise<string> {
     if (this.busy) throw new SubagentError(`worker ${this.mode} 被重复使用`);
     this.busy = true;
     try {
-      if (!this.driver) this.driver = await getDriver(this.mode);
+      if (!this.driver) this.driver = await this.loader(this.mode);
       if (!this.session) this.session = await this.driver.create(this.driverOpts);
       const prompt = `${system}\n\n${user}`;
       try {
