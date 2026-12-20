@@ -89,3 +89,24 @@ export function resolveTargetPages<T extends PageLike>(
   }
   return { matched, missing };
 }
+
+/** 平台级串行锁：同平台（同 host / target 基名）任务轮次串行，跨平台并行。 */
+export class KeyedMutex {
+  private tails = new Map<string, Promise<void>>();
+
+  async run<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const k = key || "default";
+    const prev = this.tails.get(k) || Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const tail = prev.then(() => gate, () => gate);
+    this.tails.set(k, tail);
+    await prev.catch(() => undefined);
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.tails.get(k) === tail) this.tails.delete(k);
+    }
+  }
+}

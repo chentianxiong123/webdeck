@@ -18,6 +18,7 @@ export interface ChatPage {
   waitForTurn(afterKey?: string | null): Promise<Turn>;
   submit(text: string): Promise<void>;
   resume?(session: { cid?: string; url?: string }): Promise<void>;
+  adoptSession?(cid: string): void;
 }
 
 function turnKey(count: number, text: string): string {
@@ -190,6 +191,11 @@ export class PlaywrightChatPage implements ChatPage {
       throw new SessionLostError(`续接校验失败：期望 ${cid.slice(0, 60)} 当前 ${got.slice(0, 60)}`);
     }
     this.expectedCid = cid || got;
+  }
+
+  /** 接受当前页面已切换到的会话（同平台手动切会话时由 loop 在确认无歧义后调用）。 */
+  adoptSession(cid: string): void {
+    if (cid) this.expectedCid = cid;
   }
 
   private async assertSession(stage: string): Promise<void> {

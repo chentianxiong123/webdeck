@@ -7,10 +7,13 @@ import { WebDeckError } from "./errors.ts";
 import { WebDeckLoop } from "./loop.ts";
 import type { TaskExecutor } from "./scheduler.ts";
 import { StateStore } from "./state.ts";
+import { KeyedMutex } from "./targets.ts";
 
 export interface TargetSpec {
   id: string;
   chat: ChatPage;
+  /** 平台串行键（同平台多 tab 串行、不同平台并行）；缺省取 target id 的 # 前缀 */
+  platform?: string;
 }
 
 interface TargetEntry {
@@ -31,16 +34,19 @@ export class MultiLoopRunner {
 
   constructor(opts: { targets: TargetSpec[]; config: AppConfig; execute: TaskExecutor }) {
     if (!opts.targets.length) throw new WebDeckError("至少需要一个 web chat 目标页面");
+    const locks = new KeyedMutex();
     for (const spec of opts.targets) {
       if (!spec.id) throw new WebDeckError("target id 不能为空");
       if (this.byId.has(spec.id)) throw new WebDeckError(`target id 重复: ${spec.id}`);
       const state = new StateStore(path.join(opts.config.state_dir, "targets", safeDirName(spec.id)));
+      const platform = spec.platform || spec.id.split("#")[0];
       const loop = new WebDeckLoop({
         page: spec.chat,
         config: opts.config,
         state,
         execute: opts.execute,
         targetId: spec.id,
+        roundLock: (fn) => locks.run(platform, fn),
       });
       const entry: TargetEntry = { id: spec.id, chat: spec.chat, state, loop };
       this.entries.push(entry);

@@ -18,14 +18,23 @@ export class WebDeckLoop {
   private restored = false;
   private reminded = new Set<string>();
   private formatReminderCount = 0;
+  private roundLock: (<T>(fn: () => Promise<T>) => Promise<T>) | null;
   readonly targetId: string;
 
-  constructor(opts: { page: ChatPage; config: AppConfig; state: StateStore; execute: TaskExecutor; targetId?: string }) {
+  constructor(opts: {
+    page: ChatPage;
+    config: AppConfig;
+    state: StateStore;
+    execute: TaskExecutor;
+    targetId?: string;
+    roundLock?: <T>(fn: () => Promise<T>) => Promise<T>;
+  }) {
     this.page = opts.page;
     this.config = opts.config;
     this.state = opts.state;
     this.execute = opts.execute;
     this.targetId = opts.targetId || "";
+    this.roundLock = opts.roundLock || null;
   }
 
   private async restoreConversation(): Promise<void> {
@@ -71,8 +80,16 @@ export class WebDeckLoop {
       }
       throw e;
     }
+    if (turn.cid) {
+      try {
+        await Promise.resolve((this.page as any).adoptSession?.(turn.cid));
+      } catch {
+        // adopt 失败不影响后续校验；submit 前 assertSession 仍会拦截
+      }
+    }
     this.recordTurn(turn);
     if (!job) return null;
+    const run = async (): Promise<string | null> => {
     const key = blockKey(turn.key, JSON.stringify(job));
     if (!this.state.tryClaim(key, { turn_key: turn.key })) {
       this.state.audit("duplicate_skipped", { turn_key: turn.key });
@@ -98,6 +115,8 @@ export class WebDeckLoop {
       this.state.audit("job_failed", { key, error: e?.message || String(e) });
       throw e;
     }
+    };
+    return this.roundLock ? this.roundLock(run) : run();
   }
 
   stop(): void {

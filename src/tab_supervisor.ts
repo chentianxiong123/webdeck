@@ -7,7 +7,7 @@ import { PlaywrightChatPage, type ChatPage, type Turn } from "./chatpage.ts";
 import { WebDeckLoop } from "./loop.ts";
 import type { TaskExecutor } from "./scheduler.ts";
 import { StateStore } from "./state.ts";
-import { resolveTargetPages } from "./targets.ts";
+import { KeyedMutex, resolveTargetPages } from "./targets.ts";
 
 function safeDirName(id: string): string {
   const s = id.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "_");
@@ -47,6 +47,7 @@ export class TabSupervisor {
   private stopped = false;
   private missing: string[] = [];
   private lastError = "";
+  private locks = new KeyedMutex();
 
   constructor(opts: SupervisorOptions) {
     this.config = opts.config;
@@ -55,6 +56,14 @@ export class TabSupervisor {
     this.makeChat = opts.makeChat || ((page, browser) => new PlaywrightChatPage(page, browser));
     this.pollIntervalMs = opts.pollIntervalMs ?? 1500;
     this.limit = opts.maxRounds == null ? Number.POSITIVE_INFINITY : opts.maxRounds;
+  }
+
+  private platformKey(page: any, fallback: string): string {
+    try {
+      return new URL(page.url()).host || fallback;
+    } catch {
+      return fallback;
+    }
   }
 
   private currentPages(): any[] {
@@ -93,12 +102,14 @@ export class TabSupervisor {
       if (this.entries.has(item.id)) continue;
       const state = new StateStore(path.join(this.config.state_dir, "targets", safeDirName(item.id)));
       const chat = this.makeChat(item.page, item.browser);
+      const platform = this.platformKey(item.page, item.id.split("#")[0]);
       const loop = new WebDeckLoop({
         page: chat,
         config: this.config,
         state,
         execute: this.execute,
         targetId: item.id,
+        roundLock: (fn) => this.locks.run(platform, fn),
       });
       const entry: Entry = { id: item.id, page: item.page, chat, state, loop, running: true, rounds: 0, error: "" };
       this.entries.set(item.id, entry);

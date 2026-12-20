@@ -103,3 +103,43 @@ test("target id 重复/空目标明确拒绝", () => {
   const p = new ScriptedPage();
   assert.throws(() => new MultiLoopRunner({ targets: [{ id: "a", chat: p }, { id: "a", chat: p }], config: cfg, execute: async () => "x" }), /重复/);
 });
+
+test("同平台多 tab 串行执行，跨平台并行", async () => {
+  const dir = mkTmp();
+  const cfg = cfgFor(dir);
+  const a = new ScriptedPage([turn("p1-A", "ka", "cid-a")]);
+  const b = new ScriptedPage([turn("p1-B", "kb", "cid-b")]);
+  const c = new ScriptedPage([turn("p2-C", "kc", "cid-c")]);
+  const active = new Map<string, number>();
+  const peak = new Map<string, number>();
+  let globalActive = 0;
+  let globalPeak = 0;
+  const runner = new MultiLoopRunner({
+    targets: [
+      { id: "same#1", platform: "plat1", chat: a },
+      { id: "same#2", platform: "plat1", chat: b },
+      { id: "other", platform: "plat2", chat: c },
+    ],
+    config: cfg,
+    execute: async (task) => {
+      const plat = task.task.endsWith("C") ? "plat2" : "plat1";
+      active.set(plat, (active.get(plat) || 0) + 1);
+      peak.set(plat, Math.max(peak.get(plat) || 0, active.get(plat)!));
+      globalActive += 1;
+      globalPeak = Math.max(globalPeak, globalActive);
+      await new Promise((r) => setTimeout(r, 40));
+      active.set(plat, (active.get(plat) || 0) - 1);
+      globalActive -= 1;
+      return task.task;
+    },
+  });
+  await runner.run(1);
+  assert.equal(peak.get("plat1"), 1, "同平台两个 tab 必须串行");
+  assert.equal(peak.get("plat2"), 1);
+  assert.equal(globalPeak, 2, "跨平台应并行");
+  assert.equal(a.submitted.length, 1);
+  assert.equal(b.submitted.length, 1);
+  assert.equal(c.submitted.length, 1);
+  assert.ok(a.submitted[0].includes("page=same#1"));
+  assert.ok(b.submitted[0].includes("page=same#2"));
+});

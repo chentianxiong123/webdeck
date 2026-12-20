@@ -103,3 +103,33 @@ test("去重跨循环实例持久化（重启后同块仍跳过）", async () =>
   assert.equal(await loop2.handleTurn(turn("a", undefined, "k1")), null);
   assert.equal(page2.submitted.length, 0);
 });
+
+test("同平台手动切会话：adoptSession 接受新 cid，回灌进新会话并更新 state", async () => {
+  const dir = mkTmp();
+  const cfg = cfgFor(dir);
+  const state = new StateStore(cfg.state_dir);
+  let expectedCid = "";
+  const turnOld = turn("旧会话任务", undefined, "k1", "cid-old");
+  const turnNew = turn("新会话任务", undefined, "k2", "cid-new");
+  const page: any = {
+    turns: [turnOld, turnNew],
+    submitted: [],
+    async waitForTurn() { return this.turns.shift(); },
+    adoptSession(cid: string) { expectedCid = cid; },
+    async submit(text: string) {
+      if (this.currentCid && expectedCid && this.currentCid !== expectedCid) throw new Error("回灌到错会话");
+      this.submitted.push({ text, cid: expectedCid });
+    },
+    currentCid: "cid-old",
+  };
+  const loop = new WebDeckLoop({ page, config: cfg, state, execute: async (t) => `res:${t.task}` });
+  assert.ok(await loop.handleTurn(turnOld));
+  assert.equal(state.getConversation()?.cid, "cid-old");
+  // 模拟用户切到同平台另一个会话
+  page.currentCid = "cid-new";
+  assert.ok(await loop.handleTurn(turnNew));
+  assert.equal(page.submitted[1].cid, "cid-new");
+  assert.ok(page.submitted[1].text.includes("res:新会话任务"));
+  assert.equal(state.getConversation()?.cid, "cid-new");
+  assert.equal(state.getConversation()?.calls, 2);
+});

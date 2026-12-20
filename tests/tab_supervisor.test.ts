@@ -128,3 +128,53 @@ test("TabSupervisor：当天只开一个平台能跑；后来开另一个平台�
     sup2?.stop();
   }
 });
+
+test("TabSupervisor：同平台两个会话 tab 独立续接/回灌，但任务执行串行", async () => {
+  const dir = mkTmp();
+  const cfg = cfgFor(dir);
+  cfg.scheduler = { ...cfg.scheduler, max_rounds: 10, cooldown_min_s: 0, cooldown_max_s: 0 };
+  const base = { ...cfg.browser, input_selector: "#inp", assistant_selector: ".ai" };
+  cfg.targets = [{ id: "st", browser: { ...base, page_url_contains: "chat.sensetime.com" } }];
+  const p1 = fakePage("https://chat.sensetime.com/a");
+  const p2 = fakePage("https://chat.sensetime.com/b");
+  const pages = [p1, p2];
+  const browser = { contexts: () => [{ pages: () => pages }] };
+  const group: any = { browser, pages: [], missingTargets: [], close: async () => undefined };
+  const chats = new Map<any, FakeChat>();
+  let active = 0;
+  let peak = 0;
+  const sup = new TabSupervisor({
+    config: cfg,
+    group,
+    execute: async (task) => {
+      active += 1; peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 30));
+      active -= 1;
+      return `res:${task.task}`;
+    },
+    makeChat: (page: any, bcfg: any) => {
+      const c = new FakeChat(bcfg, [turn(page === p1 ? "会话1任务" : "会话2任务", page === p1 ? "cid-1" : "cid-2")]);
+      chats.set(page, c);
+      return c as any;
+    },
+    pollIntervalMs: 100000,
+  });
+  try {
+    await sup.start();
+    const ids = sup.status().map((s) => s.id).sort();
+    assert.deepEqual(ids, ["st", "st#2"]);
+    await waitUntilCond(() => (chats.get(p1)?.submitted.length === 1) && (chats.get(p2)?.submitted.length === 1));
+    assert.equal(peak, 1, "同平台两个会话 tab 的任务必须串行");
+    const p1Msg = chats.get(p1)!.submitted[0];
+    const p2Msg = chats.get(p2)!.submitted[0];
+    assert.ok(p1Msg.includes("page=st"));
+    assert.ok(p2Msg.includes("page=st#2"));
+    assert.ok(p1Msg.includes("res:会话1任务"));
+    assert.ok(p2Msg.includes("res:会话2任务"));
+    assert.equal(chats.get(p1)!.chatCfg, chats.get(p2)!.chatCfg);
+    const statuses = sup.status();
+    assert.deepEqual(statuses.map((s) => s.cid).sort(), ["cid-1", "cid-2"]);
+  } finally {
+    sup.stop();
+  }
+});

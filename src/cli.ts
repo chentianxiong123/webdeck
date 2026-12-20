@@ -69,10 +69,11 @@ async function runAsync(cfg: AppConfig, maxRounds: number | null): Promise<numbe
   const pool = makePool(cfg);
   const group = await openAllPages(cfg.browser, undefined, cfg.targets);
   try {
-    const targets = group.pages.map(({ id, page, browser }) => ({
-      id,
-      chat: new PlaywrightChatPage(page, browser),
-    }));
+    const targets = group.pages.map(({ id, page, browser }) => {
+      let platform = id.split("#")[0];
+      try { platform = new URL(page.url()).host || platform; } catch { /* keep */ }
+      return { id, platform, chat: new PlaywrightChatPage(page, browser) };
+    });
     const multi = new MultiLoopRunner({ targets, config: cfg, execute: (task) => pool.run(task) });
     const rounds = await multi.run(maxRounds);
     console.log(`完成回灌: ${Object.entries(rounds).map(([id, n]) => `${id}=${n}`).join(", ")}`);
