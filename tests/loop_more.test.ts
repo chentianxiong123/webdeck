@@ -91,3 +91,15 @@ test("stop 在等待轮次时立刻结束 run", async () => {
   setTimeout(() => loop.stop(), 20);
   assert.equal(await p, 0);
 });
+
+test("去重跨循环实例持久化（重启后同块仍跳过）", async () => {
+  const dir = mkTmp();
+  const cfg = cfgFor(dir);
+  const page1 = new FakePage([turn("a", undefined, "k1")]);
+  const loop1 = new WebDeckLoop({ page: page1, config: cfg, state: new StateStore(cfg.state_dir), execute: async () => "ok" });
+  assert.equal(await loop1.handleTurn(page1.turns[0]), page1.submitted[0]);
+  const page2 = new FakePage();
+  const loop2 = new WebDeckLoop({ page: page2, config: cfg, state: new StateStore(cfg.state_dir), execute: async () => "ok" });
+  assert.equal(await loop2.handleTurn(turn("a", undefined, "k1")), null);
+  assert.equal(page2.submitted.length, 0);
+});

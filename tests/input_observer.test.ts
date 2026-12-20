@@ -145,3 +145,28 @@ test("waitAnswer 完成/验证码/超时分支", async () => {
   assert.equal(normalize(" a\n b ( ) "), "a b");
   assert.equal(extractAnswer("prompt answer", "prompt", 100), "answer");
 });
+
+test("ReentrantLock 回调抛错后释放锁，后续任务仍可执行", async () => {
+  const lock = new ReentrantLock();
+  await assert.rejects(() => lock.run(async () => { throw new Error("boom"); }), /boom/);
+  let ran = false;
+  await lock.run(async () => { ran = true; });
+  assert.equal(ran, true);
+});
+
+test("withInputGuard 并发互斥（humanType 串行）", async () => {
+  const events: string[] = [];
+  const box = (name: string) => ({
+    pressSequentially: async () => {
+      events.push(`${name}:start`);
+      await new Promise((r) => setTimeout(r, 10));
+      events.push(`${name}:end`);
+    },
+  });
+  const { withInputGuard } = await import("../src/input.ts");
+  await Promise.all([
+    withInputGuard(() => humanType(box("a"), "x", { delay_min_ms: 5, delay_max_ms: 5 })),
+    withInputGuard(() => humanType(box("b"), "y", { delay_min_ms: 5, delay_max_ms: 5 })),
+  ]);
+  assert.deepEqual(events, ["a:start", "a:end", "b:start", "b:end"]);
+});
