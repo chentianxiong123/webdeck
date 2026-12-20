@@ -129,6 +129,9 @@ export class WebDeckLoop {
         agent: (job.agent || "").trim() || "default",
       });
       await this.page.submit(message);
+      if (typeof (this.page as any).waitIdle === "function") {
+        await (this.page as any).waitIdle();
+      }
       this.state.addDailyRound();
       this.state.audit("job_done", { key });
       return message;

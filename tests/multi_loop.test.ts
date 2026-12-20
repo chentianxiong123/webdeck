@@ -156,3 +156,36 @@ test("同平台公平 FIFO 调度：按进入平台队列的先后执行", async
   await Promise.all([job("a", 30), job("b", 10), job("c", 5)]);
   assert.deepEqual(order, ["a:start", "a:end", "b:start", "b:end", "c:start", "c:end"]);
 });
+
+test("平台锁覆盖整轮：必须等回灌后页面回复生成完（waitIdle）才放锁给同平台另一 tab", async () => {
+  const dir = mkTmp();
+  const cfg = cfgFor(dir);
+  const events: string[] = [];
+  const makePage = (name: string, task: string) => ({
+    submitted: [] as string[],
+    async waitForTurn() { return turn(task, `k-${name}`, `cid-${name}`); },
+    async submit(text: string) { events.push(`${name}:submit`); this.submitted.push(text); },
+    async waitIdle() {
+      events.push(`${name}:reply-wait-start`);
+      await new Promise((r) => setTimeout(r, 40));
+      events.push(`${name}:reply-done`);
+    },
+  });
+  const pa = makePage("a", "A任务");
+  const pb = makePage("b", "B任务");
+  const runner = new MultiLoopRunner({
+    targets: [
+      { id: "same#1", platform: "plat", chat: pa as any },
+      { id: "same#2", platform: "plat", chat: pb as any },
+    ],
+    config: cfg,
+    execute: async (task) => { events.push(`exec:${task.task}`); return `res:${task.task}`; },
+  });
+  await runner.run(1);
+  // 同一平台整轮互斥：a 的 reply-done 必须早于 b 的 exec
+  const aDone = events.indexOf("a:reply-done");
+  const bExec = events.indexOf("exec:B任务");
+  assert.ok(aDone >= 0 && bExec > aDone, `a 整轮未结束就跑了 b: ${events.join(" -> ")}`);
+  assert.equal(pa.submitted.length, 1);
+  assert.equal(pb.submitted.length, 1);
+});

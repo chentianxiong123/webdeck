@@ -19,6 +19,8 @@ export interface ChatPage {
   submit(text: string): Promise<void>;
   resume?(session: { cid?: string; url?: string }): Promise<void>;
   adoptSession?(cid: string): void;
+  /** 回灌提交后等网页把这一轮回复生成完（平台锁持到此刻才释放） */
+  waitIdle?(): Promise<void>;
 }
 
 function turnKey(count: number, text: string): string {
@@ -191,6 +193,18 @@ export class PlaywrightChatPage implements ChatPage {
       throw new SessionLostError(`续接校验失败：期望 ${cid.slice(0, 60)} 当前 ${got.slice(0, 60)}`);
     }
     this.expectedCid = cid || got;
+  }
+
+  async waitIdle(): Promise<void> {
+    const prompt = this.pendingPrompt;
+    this.pendingPrompt = null;
+    if (prompt !== null) {
+      try {
+        await waitAnswer(this.page, this.config, prompt);
+      } catch (e: any) {
+        throw new BrowserError(`等待回灌后回复完成失败: ${e?.message || e}`);
+      }
+    }
   }
 
   /** 接受当前页面已切换到的会话（同平台手动切会话时由 loop 在确认无歧义后调用）。 */
