@@ -68,9 +68,8 @@ export class PanelServer {
       started_at: this.startedAt,
       last_round: this.lastRound,
       last_error: this.lastError,
-      workers: this.cfg.agent.workers,
+      workers: 1,
       mode: this.cfg.agent.mode,
-      max_concurrency: this.cfg.scheduler.max_concurrency,
       cdp_url: this.cfg.browser.cdp_url,
       config_path: this.configPath,
     };
@@ -92,7 +91,7 @@ export class PanelServer {
       page,
       config: this.cfg,
       state,
-      execute: (task, upstream) => runner.execute(task, upstream),
+      execute: (task) => runner.execute(task),
     });
     this.loop = loop;
     this.running = true;
@@ -168,28 +167,6 @@ export class PanelServer {
       if (req.method === "POST" && url.pathname === "/api/stop") {
         await this.stopLoop();
         return send(200, { ...this.status(), note: "已请求停止（当前轮结束后退出）" });
-      }
-      if (req.method === "GET" && url.pathname === "/api/workers") {
-        return send(200, {
-          ok: true,
-          count: this.cfg.agent.workers,
-          mode: this.cfg.agent.mode,
-          max_concurrency: this.cfg.scheduler.max_concurrency,
-          running: this.running,
-        });
-      }
-      if (req.method === "POST" && url.pathname === "/api/workers") {
-        const body = await this.readBody(req);
-        const n = Math.max(1, Math.min(32, Number(body.count) || 0));
-        if (!n) throw new Error("worker 数量非法");
-        this.cfg.agent.workers = n;
-        saveConfigToml(this.cfg, this.configPath);
-        this.cfg = loadConfig(this.configPath);
-        return send(200, {
-          ok: true,
-          count: this.cfg.agent.workers,
-          note: this.running ? "已保存；停止后重新启动生效" : "已保存",
-        });
       }
       return send(404, { ok: false, error: "未知接口" });
     } catch (e: any) {

@@ -26,11 +26,9 @@ function renderStatus(s) {
   badge.textContent = s.running ? "运行中" : "已连接";
   badge.className = "badge " + (s.running ? "on" : "off");
   $("statusLine").textContent =
-    `模式: ${s.mode} | worker: ${s.workers} | 并发上限: ${s.max_concurrency}\n` +
+    `模式: ${s.mode} | 单 worker\n` +
     `CDP: ${s.cdp_url}\n` +
     `最近轮次: ${s.last_round}${s.started_at ? " | 启动: " + s.started_at : ""}`;
-  $("workerVal").textContent = s.workers;
-  $("workers").value = s.workers;
   $("errLine").textContent = s.last_error || "";
 }
 
@@ -50,15 +48,12 @@ async function refresh() {
 function fillConfig(cfg) {
   currentCfg = cfg;
   const set = (id, v) => { const el = $(id); if (el) el.value = v ?? ""; };
-  $("workers").value = cfg.agent.workers;
-  $("workerVal").textContent = cfg.agent.workers;
   set("agent_mode", cfg.agent.mode);
   set("agent_model", cfg.agent.model);
   set("model_base_url", cfg.model.base_url);
   set("model_model", cfg.model.model);
   $("model_api_key").value = "";
   set("model_timeout_s", cfg.model.timeout_s);
-  set("sched_max_concurrency", cfg.scheduler.max_concurrency);
   set("sched_max_rounds", cfg.scheduler.max_rounds);
   set("sched_timeout_s", cfg.scheduler.timeout_s);
   set("sched_max_retries", cfg.scheduler.max_retries);
@@ -91,7 +86,6 @@ async function saveConfig() {
     const existing = currentCfg;
     const payload = {
       agent: {
-        workers: num("workers"),
         mode: $("agent_mode").value,
         model: $("agent_model").value,
       },
@@ -101,7 +95,6 @@ async function saveConfig() {
         timeout_s: num("model_timeout_s"),
       },
       scheduler: {
-        max_concurrency: num("sched_max_concurrency"),
         max_rounds: num("sched_max_rounds"),
         timeout_s: num("sched_timeout_s"),
         max_retries: num("sched_max_retries"),
@@ -123,19 +116,6 @@ async function saveConfig() {
     if (key && key !== "••••••" && existing) payload.model.api_key = key;
     const r = await api("/api/config", { method: "POST", body: payload });
     fillConfig(r.config);
-    setErr(r.note || "已保存");
-    await refresh();
-  } catch (e) {
-    setErr(String(e.message || e));
-  }
-}
-
-async function applyWorkers(n) {
-  n = Math.max(1, Math.min(32, Number(n) || 1));
-  $("workers").value = n;
-  $("workerVal").textContent = n;
-  try {
-    const r = await api("/api/workers", { method: "POST", body: { count: n } });
     setErr(r.note || "已保存");
     await refresh();
   } catch (e) {
@@ -192,10 +172,6 @@ async function init() {
     try { await api("/api/stop", { method: "POST" }); await refresh(); } catch (e) { setErr(String(e.message || e)); }
   };
   $("saveCfg").onclick = saveConfig;
-  $("saveWorkers").onclick = () => applyWorkers(num("workers"));
-  $("wMinus").onclick = () => applyWorkers(num("workers") - 1);
-  $("wPlus").onclick = () => applyWorkers(num("workers") + 1);
-  $("workers").oninput = () => { $("workerVal").textContent = $("workers").value; };
   $("scanBtn").onclick = scanActiveTab;
   await refresh();
   await loadConfig();

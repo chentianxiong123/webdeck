@@ -2,9 +2,9 @@
 
 import type { ChatPage, Turn } from "./chatpage.ts";
 import type { AppConfig } from "./config.ts";
-import { ProtocolError } from "./errors.ts";
+import { ProtocolError, SessionLostError } from "./errors.ts";
 import { parseAgentJob, renderResultMessage } from "./protocol.ts";
-import { runJob, type TaskExecutor } from "./scheduler.ts";
+import { runTask, type TaskExecutor } from "./scheduler.ts";
 import { StateStore, blockKey } from "./state.ts";
 
 export class WebDeckLoop {
@@ -14,12 +14,32 @@ export class WebDeckLoop {
   private execute: TaskExecutor;
   private stopped = false;
   private stopResolve: (() => void) | null = null;
+  private restored = false;
 
   constructor(opts: { page: ChatPage; config: AppConfig; state: StateStore; execute: TaskExecutor }) {
     this.page = opts.page;
     this.config = opts.config;
     this.state = opts.state;
     this.execute = opts.execute;
+  }
+
+  private async restoreConversation(): Promise<void> {
+    const conv = this.state.getConversation();
+    if (!conv) return;
+    if (conv.calls >= 1 && !conv.cid && !conv.url) {
+      throw new SessionLostError(
+        "已有提问记录但未绑定会话（cid/url 为空），拒绝新开会话以免刷爆账号；请清理 state/conversation.json 后重新开始",
+      );
+    }
+    if ((conv.cid || conv.url) && typeof (this.page as any).resume === "function") {
+      await (this.page as any).resume({ cid: conv.cid, url: conv.url });
+    }
+  }
+
+  private recordTurn(turn: Turn): void {
+    if (!turn.cid && !turn.url) return;
+    this.state.bindConversation(turn.cid || "", turn.url || "", String(turn.text || "").slice(0, 80));
+    this.state.touchConversation();
   }
 
   async handleTurn(turn: Turn): Promise<string | null> {
@@ -33,6 +53,7 @@ export class WebDeckLoop {
       }
       throw e;
     }
+    this.recordTurn(turn);
     if (!job) return null;
     const key = blockKey(turn.key, `${job.id}:${JSON.stringify(job)}`);
     if (!this.state.tryClaim(key, { id: job.id, turn_key: turn.key })) {
@@ -41,8 +62,8 @@ export class WebDeckLoop {
     }
     this.state.audit("job_claimed", { key, id: job.id });
     try {
-      const results = await runJob(job, { execute: this.execute, config: this.config.scheduler });
-      const message = renderResultMessage(job.id, results, this.config.fence_result);
+      const result = await runTask(job, { execute: this.execute, config: this.config.scheduler });
+      const message = renderResultMessage(job.id, result, this.config.fence_result);
       await this.page.submit(message);
       this.state.audit("job_done", { key, id: job.id });
       return message;
@@ -58,6 +79,10 @@ export class WebDeckLoop {
   }
 
   async run(maxRounds?: number | null): Promise<number> {
+    if (!this.restored) {
+      this.restored = true;
+      await this.restoreConversation();
+    }
     const limit = maxRounds ?? this.config.scheduler.max_rounds;
     let rounds = 0;
     let lastKey: string | null = null;

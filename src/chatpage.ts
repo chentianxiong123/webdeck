@@ -2,7 +2,7 @@
 
 import crypto from "node:crypto";
 import type { BrowserConfig } from "./config.ts";
-import { BrowserError, LoginExpiredError } from "./errors.ts";
+import { BrowserError, LoginExpiredError, SessionLostError, SelectorError } from "./errors.ts";
 import { humanClick, humanType, withInputGuard } from "./input.ts";
 import { isSelectorVisible, waitAnswer } from "./observer.ts";
 import { sleep } from "./waiting.ts";
@@ -10,11 +10,14 @@ import { sleep } from "./waiting.ts";
 export interface Turn {
   key: string;
   text: string;
+  cid?: string;
+  url?: string;
 }
 
 export interface ChatPage {
   waitForTurn(afterKey?: string | null): Promise<Turn>;
   submit(text: string): Promise<void>;
+  resume?(session: { cid?: string; url?: string }): Promise<void>;
 }
 
 function turnKey(count: number, text: string): string {
@@ -30,6 +33,7 @@ export class PlaywrightChatPage implements ChatPage {
   private page: any;
   private config: BrowserConfig;
   private pendingPrompt: string | null = null;
+  private expectedCid = "";
 
   constructor(page: any, config: BrowserConfig) {
     this.page = page;
@@ -37,8 +41,8 @@ export class PlaywrightChatPage implements ChatPage {
     if (!config.assistant_selector && !config.message_list_selector) {
       throw new BrowserError("browser.assistant_selector / message_list_selector 未配置");
     }
-    if (!config.input_selector || !config.send_selector) {
-      throw new BrowserError("browser.input_selector / send_selector 未配置");
+    if (!config.input_selector) {
+      throw new BrowserError("browser.input_selector 未配置");
     }
   }
 
@@ -53,6 +57,156 @@ export class PlaywrightChatPage implements ChatPage {
     const sel = this.config.logged_out_selector;
     if (!sel) return false;
     return isSelectorVisible(this.page, sel);
+  }
+
+  private async sidebarTitles(): Promise<string[]> {
+    const sel = this.config.sidebar_item_selector;
+    if (!sel) return [];
+    const items = this.page.locator(sel);
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const n = await items.count();
+    for (let i = 0; i < Math.min(n, 40); i += 1) {
+      try {
+        const el = items.nth(i);
+        if (!(await el.isVisible())) continue;
+        const txt = String(await el.innerText()).trim();
+        if (!txt || seen.has(txt)) continue;
+        seen.add(txt);
+        out.push(txt);
+      } catch {
+        // 虚拟滚动占位项跳过
+      }
+    }
+    return out;
+  }
+
+  private async ensureSidebarOpen(): Promise<void> {
+    for (let i = 0; i < 12; i += 1) {
+      if ((await this.sidebarTitles()).length) return;
+      await sleep(250);
+    }
+    const points = [[33, 89], [25, 74], [20, 74], [30, 68]] as const;
+    for (const [x, y] of points) {
+      try {
+        await this.page.mouse.click(x, y);
+      } catch {
+        continue;
+      }
+      for (let i = 0; i < 10; i += 1) {
+        await sleep(250);
+        if ((await this.sidebarTitles()).length) return;
+      }
+    }
+    throw new SelectorError("商汤侧边栏没有可见会话标题（无法续接）");
+  }
+
+  private async clickedTitle(cid: string): Promise<boolean> {
+    await this.ensureSidebarOpen();
+    const items = this.page.locator(this.config.sidebar_item_selector);
+    const n = await items.count();
+    for (let i = 0; i < n; i += 1) {
+      const el = items.nth(i);
+      try {
+        if (!(await el.isVisible())) continue;
+        const txt = String(await el.innerText()).trim();
+        if (txt && (txt.startsWith(cid) || cid.startsWith(txt) || txt.includes(cid) || cid.includes(txt))) {
+          const content = el.locator('[class*="chat-history-item-content"]');
+          const target = (await content.count()) ? content.first() : el;
+          await humanClick(this.page, target);
+          return true;
+        }
+      } catch {
+        // 继续
+      }
+    }
+    return false;
+  }
+
+  private async currentCid(): Promise<string> {
+    if (this.config.conversation_mode === "title") {
+      const sel = this.config.user_message_selector;
+      if (!sel) return "";
+      const items = this.page.locator(sel);
+      if ((await items.count()) === 0) return "";
+      return String(await items.first().innerText()).trim();
+    }
+    const pattern = this.config.conversation_id_pattern;
+    if (pattern) {
+      try {
+        const m = new RegExp(pattern).exec(this.page.url());
+        if (m) return m[1] || m[0];
+      } catch {
+        throw new BrowserError(`conversation_id_pattern 不是合法正则: ${pattern}`);
+      }
+    }
+    return this.page.url();
+  }
+
+  async resume(session: { cid?: string; url?: string }): Promise<void> {
+    this.checkLogin();
+    const cid = String(session.cid || "");
+    const url = String(session.url || "");
+    if (this.config.conversation_mode === "title") {
+      if (!cid) throw new SessionLostError("商汤续接缺少会话标题 cid");
+      const current = await this.currentCid();
+      if (current && (current === cid || current.startsWith(cid) || cid.startsWith(current))) {
+        this.expectedCid = cid;
+        return;
+      }
+      if (!(await this.clickedTitle(cid))) {
+        throw new SessionLostError(`商汤侧边栏找不到会话「${cid.slice(0, 40)}」——可能被删/被滚出视野`);
+      }
+      for (let i = 0; i < 20; i += 1) {
+        await sleep(250);
+        if (await this.currentCid()) break;
+      }
+      const got = await this.currentCid();
+      if (got && !(got === cid || got.startsWith(cid) || cid.startsWith(got))) {
+        throw new SessionLostError(`选会话后标题不一致：期望「${cid.slice(0, 40)}」当前「${got.slice(0, 40)}」`);
+      }
+      this.expectedCid = cid;
+      return;
+    }
+    if (url) {
+      await this.page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+    } else if (cid && this.config.conversation_url_fmt) {
+      const base = this.config.platforms_data_path ? "" : "";
+      void base;
+      const target = this.config.conversation_url_fmt.replace("{id}", encodeURIComponent(cid));
+      await this.page.goto(target, { waitUntil: "domcontentloaded", timeout: 45000 });
+    } else if (!cid && !url) {
+      throw new SessionLostError("续接缺少会话 cid/url");
+    }
+    if (this.config.ready_selector) {
+      try {
+        await this.page.locator(this.config.ready_selector).first().waitFor({ state: "visible", timeout: 15000 });
+      } catch {
+        // 页面可能仍可读；下面 currentCid 再校验
+      }
+    }
+    const got = await this.currentCid();
+    if (cid && got && got !== cid && !got.includes(cid) && !cid.includes(got)) {
+      throw new SessionLostError(`续接校验失败：期望 ${cid.slice(0, 60)} 当前 ${got.slice(0, 60)}`);
+    }
+    this.expectedCid = cid || got;
+  }
+
+  private async assertSession(stage: string): Promise<void> {
+    if (!this.expectedCid) return;
+    const got = await this.currentCid();
+    if (!got) return;
+    if (got === this.expectedCid || got.startsWith(this.expectedCid) || this.expectedCid.startsWith(got)) return;
+    throw new SessionLostError(
+      `会话在「${stage}」丢失/串话：期望「${this.expectedCid.slice(0, 40)}」当前「${got.slice(0, 40)}」，拒绝发送`,
+    );
+  }
+
+  private async turnMeta(): Promise<{ cid?: string; url?: string }> {
+    const cid = await this.currentCid().catch(() => "");
+    const url = this.config.conversation_mode === "url" ? this.page.url() : "";
+    if (cid) this.expectedCid = this.expectedCid || cid;
+    return { cid, url };
   }
 
   async snapshot(): Promise<[number, string]> {
@@ -103,8 +257,9 @@ export class PlaywrightChatPage implements ChatPage {
   }
 
   private async waitForEnabledSend(timeoutS: number): Promise<any | null> {
-    const deadline = Date.now() + timeoutS * 1000;
     const sel = this.config.send_selector;
+    if (!sel) return null;
+    const deadline = Date.now() + timeoutS * 1000;
     while (Date.now() < deadline) {
       const button = this.page.locator(sel).first();
       let visible = false;
@@ -153,6 +308,7 @@ export class PlaywrightChatPage implements ChatPage {
   async submit(text: string): Promise<void> {
     this.checkLogin();
     if (await this.loggedOutVisible()) throw new LoginExpiredError("登录态已失效（出现登录入口）");
+    await this.assertSession("发送前");
     const cfg = this.config;
     const editor = this.page.locator(cfg.input_selector).first();
     try {
@@ -233,7 +389,7 @@ export class PlaywrightChatPage implements ChatPage {
         throw new BrowserError(`等待回答超时: ${e?.message || e}`);
       }
       const [count] = await this.snapshot();
-      return { key: turnKey(count, text), text };
+      return { key: turnKey(count, text), text, ...(await this.turnMeta()) };
     }
 
     const deadline = Date.now() + this.config.turn_timeout_s * 1000;
@@ -250,7 +406,7 @@ export class PlaywrightChatPage implements ChatPage {
           if (afterKey == null || key !== afterKey) {
             stable = text === prevText ? stable + 1 : 1;
             prevText = text;
-            if (stable >= this.config.stable_rounds) return { key, text };
+            if (stable >= this.config.stable_rounds) return { key, text, ...(await this.turnMeta()) };
           } else {
             prevText = null;
             stable = 0;

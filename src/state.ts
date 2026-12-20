@@ -11,12 +11,14 @@ export function blockKey(turnKey: string, canonicalBlock: string): string {
 export class StateStore {
   private claimsPath: string;
   private auditPath: string;
+  private conversationPath: string;
   private claims: Record<string, Record<string, unknown>>;
   private now: () => number;
 
   constructor(stateDir: string, opts: { now?: () => number } = {}) {
     this.claimsPath = path.join(stateDir, "claims.json");
     this.auditPath = path.join(stateDir, "audit.jsonl");
+    this.conversationPath = path.join(stateDir, "conversation.json");
     this.now = opts.now ?? (() => Date.now() / 1000);
     this.claims = this.loadClaims();
   }
@@ -53,5 +55,47 @@ export class StateStore {
     fs.mkdirSync(path.dirname(this.auditPath), { recursive: true });
     const rec = { ts: this.now(), event, ...fields };
     fs.appendFileSync(this.auditPath, JSON.stringify(rec) + "\n", "utf8");
+  }
+
+  getConversation(): Record<string, any> | null {
+    try {
+      const data = JSON.parse(fs.readFileSync(this.conversationPath, "utf8"));
+      if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+      return {
+        cid: String(data.cid || ""),
+        url: String(data.url || ""),
+        calls: Number(data.calls || 0),
+        title: String(data.title || ""),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  bindConversation(cid: string, url: string, title = ""): Record<string, any> {
+    const prev = this.getConversation() || { cid: "", url: "", calls: 0, title: "" };
+    const next = {
+      cid: cid || prev.cid,
+      url: url || prev.url,
+      title: title || prev.title,
+      calls: prev.calls,
+      updated_at: this.now(),
+    };
+    this.saveConversation(next);
+    return next;
+  }
+
+  touchConversation(): Record<string, any> {
+    const prev = this.getConversation() || { cid: "", url: "", title: "", calls: 0 };
+    const next = { ...prev, calls: Number(prev.calls || 0) + 1, updated_at: this.now() };
+    this.saveConversation(next);
+    return next;
+  }
+
+  private saveConversation(data: Record<string, any>): void {
+    fs.mkdirSync(path.dirname(this.conversationPath), { recursive: true });
+    const tmp = `${this.conversationPath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
+    fs.renameSync(tmp, this.conversationPath);
   }
 }

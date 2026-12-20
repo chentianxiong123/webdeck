@@ -86,62 +86,7 @@ export class DriverClient implements WorkerClient {
   }
 }
 
-/** N 个长命 worker：同一 worker 串行、不同 worker 并行；任务来自 web 的分发。 */
-export class WorkerPool implements WorkerClient {
-  private slots: DriverClient[];
-  private idle: DriverClient[];
-  private waiters: Array<{ resolve: (slot: DriverClient) => void; reject: (e: unknown) => void }> = [];
-  private closed = false;
-
-  constructor(modeOrSlots: string | DriverClient[], driverOpts?: any) {
-    if (Array.isArray(modeOrSlots)) {
-      this.slots = modeOrSlots;
-    } else {
-      const count = 1;
-      this.slots = Array.from({ length: count }, () => new DriverClient(modeOrSlots, driverOpts));
-    }
-    this.idle = [...this.slots];
-  }
-
-  static forConfig(cfg: AppConfig): WorkerPool {
-    const opts = buildDriverOptions(cfg);
-    const n = Math.max(1, cfg.agent.workers);
-    return new WorkerPool(Array.from({ length: n }, () => new DriverClient(cfg.agent.mode, opts)));
-  }
-
-  private acquire(): Promise<DriverClient> {
-    if (this.closed) return Promise.reject(new SubagentError("worker 池已关闭"));
-    const slot = this.idle.pop();
-    if (slot) return Promise.resolve(slot);
-    return new Promise((resolve, reject) => this.waiters.push({ resolve, reject }));
-  }
-
-  private release(slot: DriverClient): void {
-    if (this.closed) return;
-    const next = this.waiters.shift();
-    if (next) next.resolve(slot);
-    else this.idle.push(slot);
-  }
-
-  async chat(system: string, user: string, opts?: { maxTokens?: number | null }): Promise<string> {
-    const slot = await this.acquire();
-    try {
-      return await slot.chat(system, user, opts);
-    } finally {
-      this.release(slot);
-    }
-  }
-
-  async close(): Promise<void> {
-    if (this.closed) return;
-    this.closed = true;
-    for (const w of this.waiters) w.reject(new SubagentError("worker 池已关闭"));
-    this.waiters = [];
-    await Promise.all(this.slots.map((s) => s.close().catch(() => undefined)));
-  }
-}
-
 export function makeClient(cfg: AppConfig): WorkerClient {
   if (cfg.agent.mode === "openai") return new LocalModelClient(cfg.model);
-  return WorkerPool.forConfig(cfg);
+  return new DriverClient(cfg.agent.mode, buildDriverOptions(cfg));
 }

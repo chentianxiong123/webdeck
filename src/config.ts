@@ -14,6 +14,10 @@ const BrowserCfg = z.object({
   message_list_selector: z.string().default(""),
   assistant_selector: z.string().default(""),
   user_message_selector: z.string().default(""),
+  conversation_mode: z.enum(["url", "title"]).default("url"),
+  conversation_id_pattern: z.string().default(""),
+  conversation_url_fmt: z.string().default(""),
+  sidebar_item_selector: z.string().default('[class*="chat-history-item"]'),
   exclude_selectors: z.array(z.string()).default([]),
   generating_selector: z.string().default(""),
   done_text: z.string().default(""),
@@ -45,7 +49,6 @@ const ModelCfg = z.object({
 
 const AgentCfg = z.object({
   mode: z.enum(["openai", "pi", "claude", "codex", "opencode", "dsh"]).default("openai"),
-  workers: z.number().int().min(1).default(3),
   sandbox: z.boolean().default(true),
   sandbox_dir: z.string().default(""),
   model: z.string().default(""),
@@ -75,7 +78,6 @@ const AgentCfg = z.object({
 }).strict();
 
 const SchedulerCfg = z.object({
-  max_concurrency: z.number().int().min(1).default(2),
   max_rounds: z.number().int().min(1).default(2),
   timeout_s: z.number().positive().default(60),
   max_retries: z.number().int().min(0).max(3).default(1),
@@ -111,6 +113,8 @@ const OLD_FIELD_MAP: Record<string, string> = {
   ready_selector: "ready_selector",
   logged_in_selector: "logged_in_selector",
   logged_out_selector: "logged_out_selector",
+  conversation_id_pattern: "conversation_id_pattern",
+  conversation_url_fmt: "conversation_url_fmt",
 };
 
 export function loadPlatformBrowserFields(dataPath: string, key: string): Record<string, unknown> {
@@ -130,6 +134,8 @@ export function loadPlatformBrowserFields(dataPath: string, key: string): Record
     const v = p[oldKey];
     if (v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && v.length === 0)) out[newKey] = v;
   }
+  // 商汤 URL 恒定无会话 id，续接标识 = 首条提问/侧边栏标题（与 AIweb2mcp SenseTimeDriver 对齐）
+  if (String(key).toLowerCase().includes("sense")) out.conversation_mode = "title";
   return out;
 }
 

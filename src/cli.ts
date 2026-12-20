@@ -78,7 +78,7 @@ async function runAsync(cfg: AppConfig, maxRounds: number | null): Promise<numbe
       page,
       config: cfg,
       state,
-      execute: (task, upstream) => runner.execute(task, upstream),
+      execute: (task) => runner.execute(task),
     });
     const rounds = await loop.run(maxRounds);
     console.log(`完成 ${rounds} 轮回灌`);

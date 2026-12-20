@@ -18,6 +18,11 @@ platform_key = ""
 message_list_selector = ""
 assistant_selector = ""
 user_message_selector = ""
+# 续接模式：url=按会话 URL；title=按首条提问/侧边栏标题（商汤用 title）
+conversation_mode = "url"
+conversation_id_pattern = ""
+conversation_url_fmt = ""
+sidebar_item_selector = '[class*="chat-history-item"]'
 exclude_selectors = []
 generating_selector = ""
 done_text = ""
@@ -55,8 +60,6 @@ temperature = 0.0
 # openai = 直接调本地模型（单次调用，无长命会话）
 # pi | claude | codex | opencode | dsh = 用对应官方 SDK 驱动本地 agent（五家全接）
 mode = "openai"
-# 长命 worker 数量（1 web 带 N 只手；仅 SDK 模式生效，默认 3）
-workers = 3
 # 配置隔离（默认 true）：驱动配置/凭据放 state_dir/sandbox 或 sandbox_dir，不读用户真配置
 sandbox = true
 sandbox_dir = ""
@@ -87,7 +90,6 @@ pi_no_tools = ""
 opencode_config = {}
 
 [scheduler]
-max_concurrency = 2
 max_rounds = 2
 timeout_s = 60.0
 max_retries = 1

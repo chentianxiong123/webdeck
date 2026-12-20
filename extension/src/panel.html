@@ -31,20 +31,6 @@
 
   <section class="card">
     <div class="row between">
-      <label>worker 数量 <span class="hint">（长命 SDK 会话数）</span></label>
-      <span id="workerVal" class="pill">3</span>
-    </div>
-    <div class="row gap">
-      <button id="wMinus" class="ghost">−</button>
-      <input id="workers" type="range" min="1" max="12" step="1" value="3" />
-      <button id="wPlus" class="ghost">+</button>
-      <button id="saveWorkers" class="primary small">应用</button>
-    </div>
-    <div class="hint">同一 worker 串行、不同 worker 并行；运行中修改在重启后生效。</div>
-  </section>
-
-  <section class="card">
-    <div class="row between">
       <label>核心配置</label>
       <button id="saveCfg" class="primary small">保存配置</button>
     </div>
@@ -64,7 +50,6 @@
       <label>model.model<input id="model_model" placeholder="本地模型名" /></label>
       <label>model.api_key<input id="model_api_key" type="password" placeholder="留空不改" /></label>
       <label>model.timeout_s<input id="model_timeout_s" type="number" min="1" step="1" /></label>
-      <label>scheduler.max_concurrency<input id="sched_max_concurrency" type="number" min="1" step="1" /></label>
       <label>scheduler.max_rounds<input id="sched_max_rounds" type="number" min="1" step="1" /></label>
       <label>scheduler.timeout_s<input id="sched_timeout_s" type="number" min="1" step="1" /></label>
       <label>scheduler.max_retries<input id="sched_max_retries" type="number" min="0" max="3" step="1" /></label>
