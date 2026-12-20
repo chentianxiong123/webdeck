@@ -110,3 +110,70 @@ test("命名 agents：[agents.*] 解析、与 default 合并、禁用 default �
   fs.writeFileSync(bad, "[agents.default]\nmode = \"openai\"\n");
   assert.throws(() => loadConfig(bad), ConfigError);
 });
+
+test("targets：每 target 独立 browser 覆盖 + 平台选择器合并 + 序列化往返 + 校验", async () => {
+  const { serializeConfigToml } = await import("../src/config.ts");
+  const dir = mkTmp();
+  const pf = path.join(dir, "platforms.json");
+  fs.writeFileSync(pf, JSON.stringify({
+    sensetime: { input_selector: "textarea", answer_selector: ".st-ans", user_message_selector: ".st-user", conversation_id_pattern: "/chat/([^/]+)" },
+    doubao: { input_selector: ".db-in", answer_selector: ".db-ans", user_message_selector: ".db-user" },
+  }));
+  const cp = path.join(dir, "config.toml");
+  fs.writeFileSync(cp, [
+    "[browser]",
+    'cdp_url = "http://127.0.0.1:9222"',
+    'stable_rounds = 3',
+    '',
+    "[[targets]]",
+    'id = "st-chat"',
+    'page_url_contains = "chat.sensetime.com"',
+    'platforms_data_path = "platforms.json"',
+    'platform_key = "sensetime"',
+    'conversation_mode = "title"',
+    'answer_max_len = 1234',
+    '',
+    "[[targets]]",
+    'id = "db-chat"',
+    'page_url_contains = "www.doubao.com"',
+    'platforms_data_path = "platforms.json"',
+    'platform_key = "doubao"',
+    'stable_rounds = 5',
+  ].join("\n"));
+  const cfg = loadConfig(cp);
+  assert.equal(cfg.targets.length, 2);
+  assert.equal(cfg.targets[0].id, "st-chat");
+  assert.equal(cfg.targets[0].browser.input_selector, "textarea");
+  assert.equal(cfg.targets[0].browser.assistant_selector, ".st-ans");
+  assert.equal(cfg.targets[0].browser.conversation_mode, "title");
+  assert.equal(cfg.targets[0].browser.answer_max_len, 1234);
+  assert.equal(cfg.targets[0].browser.cdp_url, "http://127.0.0.1:9222");
+  assert.equal(cfg.targets[1].id, "db-chat");
+  assert.equal(cfg.targets[1].browser.input_selector, ".db-in");
+  assert.equal(cfg.targets[1].browser.assistant_selector, ".db-ans");
+  assert.equal(cfg.targets[1].browser.stable_rounds, 5);
+  assert.equal(cfg.targets[1].browser.conversation_mode, "url");
+  // 两 target 的 selector 不能相互串
+  assert.notEqual(cfg.targets[0].browser.assistant_selector, cfg.targets[1].browser.assistant_selector);
+
+  const out = path.join(dir, "roundtrip.toml");
+  fs.writeFileSync(out, serializeConfigToml(cfg));
+  const rt = loadConfig(out);
+  assert.equal(rt.targets.length, 2);
+  assert.equal(rt.targets[0].browser.assistant_selector, ".st-ans");
+  assert.equal(rt.targets[1].browser.assistant_selector, ".db-ans");
+  assert.equal(rt.targets[1].browser.stable_rounds, 5);
+
+  const dup = path.join(dir, "dup.toml");
+  fs.writeFileSync(dup, '[[targets]]\nid = "a"\npage_url_contains = "x"\n[[targets]]\nid = "a"\npage_url_contains = "y"\n');
+  assert.throws(() => loadConfig(dup), ConfigError);
+  const noUrl = path.join(dir, "nourl.toml");
+  fs.writeFileSync(noUrl, '[[targets]]\nid = "a"\n');
+  assert.throws(() => loadConfig(noUrl), ConfigError);
+  const noId = path.join(dir, "noid.toml");
+  fs.writeFileSync(noId, '[[targets]]\npage_url_contains = "x"\n');
+  assert.throws(() => loadConfig(noId), ConfigError);
+  const noData = path.join(dir, "nodata.toml");
+  fs.writeFileSync(noData, '[[targets]]\nid = "a"\npage_url_contains = "x"\nplatform_key = "sensetime"\n');
+  assert.throws(() => loadConfig(noData), ConfigError);
+});

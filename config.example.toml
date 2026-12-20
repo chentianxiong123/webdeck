@@ -105,3 +105,17 @@ max_rounds_per_day = 40
 # model = "agnes/agnes-3.0-flash"
 # provider = "cpa"
 # sandbox = true
+
+# 多 web chat 页面（不同站点可各配一套 browser 选择器；指向要清）
+# [[targets]]
+# id = "sensetime-main"
+# page_url_contains = "chat.sensetime.com"
+# platforms_data_path = "../AIweb2mcp/platforms_data.json"
+# platform_key = "sensetime"
+# conversation_mode = "title"
+#
+# [[targets]]
+# id = "doubao-main"
+# page_url_contains = "www.doubao.com"
+# platforms_data_path = "../AIweb2mcp/platforms_data.json"
+# platform_key = "doubao"

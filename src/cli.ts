@@ -67,11 +67,11 @@ function cmdParse(args: string[]): number {
 
 async function runAsync(cfg: AppConfig, maxRounds: number | null): Promise<number> {
   const pool = makePool(cfg);
-  const group = await openAllPages(cfg.browser);
+  const group = await openAllPages(cfg.browser, undefined, cfg.targets);
   try {
-    const targets = group.pages.map(({ id, page }) => ({
+    const targets = group.pages.map(({ id, page, browser }) => ({
       id,
-      chat: new PlaywrightChatPage(page, cfg.browser),
+      chat: new PlaywrightChatPage(page, browser),
     }));
     const multi = new MultiLoopRunner({ targets, config: cfg, execute: (task) => pool.run(task) });
     const rounds = await multi.run(maxRounds);

@@ -109,11 +109,11 @@ export class PanelServer {
     let group: CdpPages | null = null;
     let runner: MultiLoopRunner;
     try {
-      group = await openAllPages(this.cfg.browser);
+      group = await openAllPages(this.cfg.browser, undefined, this.cfg.targets);
       this.group = group;
-      const targets = group.pages.map(({ id, page }) => ({
+      const targets = group.pages.map(({ id, page, browser }) => ({
         id,
-        chat: new PlaywrightChatPage(page, this.cfg.browser),
+        chat: new PlaywrightChatPage(page, browser),
       }));
       runner = new MultiLoopRunner({ targets, config: this.cfg, execute: (task) => pool.run(task) });
     } catch (e) {

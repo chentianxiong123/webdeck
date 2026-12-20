@@ -255,6 +255,10 @@ test("mock 网页 E2E：多个 web chat + 多个下游 agent 共存，目标指�
         coder: { ...cfg.agent, mode: "openai", model: "coder" },
         reviewer: { ...cfg.agent, mode: "openai", model: "reviewer" },
       };
+      cfg.targets = [
+        { id: "pageA", browser: { ...siteCfg(), page_url_contains: siteA.url } },
+        { id: "pageB", browser: { ...siteCfg(), page_url_contains: siteB.url } },
+      ];
       let active = 0;
       let peak = 0;
       const calls: string[] = [];
@@ -277,8 +281,8 @@ test("mock 网页 E2E：多个 web chat + 多个下游 agent 共存，目标指�
       try {
         const runner = new MultiLoopRunner({
           targets: [
-            { id: "pageA", chat: new PlaywrightChatPage(pageA, siteCfg()) },
-            { id: "pageB", chat: new PlaywrightChatPage(pageB, siteCfg()) },
+            { id: cfg.targets[0].id, chat: new PlaywrightChatPage(pageA, cfg.targets[0].browser) },
+            { id: cfg.targets[1].id, chat: new PlaywrightChatPage(pageB, cfg.targets[1].browser) },
           ],
           config: cfg,
           execute: (task) => pool.run(task),

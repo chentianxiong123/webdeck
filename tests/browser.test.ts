@@ -90,3 +90,57 @@ test("openAllPages：无匹配页/连接失败抛 BrowserError 并断开", async
     BrowserError,
   );
 });
+
+test("openAllPages 配置 targets：按 target id 固定命名、每页带各自 browser 配置", async () => {
+  const { openAllPages } = await import("../src/browser.ts");
+  const p1 = { url: () => "https://chat.sensetime.com/", context: () => ({}) };
+  const p2 = { url: () => "https://www.doubao.com/chat/1", context: () => ({}) };
+  const browser = {
+    contexts: () => [{ pages: () => [p1, p2] }],
+    close: async () => undefined,
+  };
+  const cfgA = cfg({ page_url_contains: "chat.sensetime.com", input_selector: "#st", assistant_selector: ".st" });
+  const cfgB = cfg({ page_url_contains: "www.doubao.com", input_selector: "#db", assistant_selector: ".db" });
+  const group = await openAllPages(cfg(), { connectOverCDP: async () => browser }, [
+    { id: "st", browser: cfgA },
+    { id: "db", browser: cfgB },
+  ]);
+  assert.deepEqual(group.pages.map((x) => x.id), ["st", "db"]);
+  assert.equal(group.pages[0].page, p1);
+  assert.equal(group.pages[0].browser.input_selector, "#st");
+  assert.equal(group.pages[1].browser.input_selector, "#db");
+  await group.close();
+});
+
+test("openAllPages targets：同 target 多页 id 加 #2；页面同时匹配多 target 拒绝；缺页拒绝", async () => {
+  const { openAllPages } = await import("../src/browser.ts");
+  const p1 = { url: () => "https://a.example/1", context: () => ({}) };
+  const p2 = { url: () => "https://a.example/2", context: () => ({}) };
+  let closed = false;
+  const browser = () => ({
+    contexts: () => [{ pages: () => [p1, p2] }],
+    close: async () => { closed = true; },
+  });
+  const cfgA = cfg({ page_url_contains: "a.example" });
+  const g = await openAllPages(cfg(), { connectOverCDP: async () => browser() }, [{ id: "a", browser: cfgA }]);
+  assert.deepEqual(g.pages.map((x) => x.id), ["a", "a#2"]);
+  await g.close();
+
+  closed = false;
+  const ambiguousTargets = [
+    { id: "one", browser: cfg({ page_url_contains: "a.example" }) },
+    { id: "two", browser: cfg({ page_url_contains: "1" }) },
+  ];
+  await assert.rejects(
+    () => openAllPages(cfg(), { connectOverCDP: async () => browser() }, ambiguousTargets),
+    /同时匹配多个 target/,
+  );
+  assert.equal(closed, true);
+
+  closed = false;
+  await assert.rejects(
+    () => openAllPages(cfg(), { connectOverCDP: async () => browser() }, [{ id: "x", browser: cfg({ page_url_contains: "nomatch" }) }]),
+    /找不到匹配页面/,
+  );
+  assert.equal(closed, true);
+});

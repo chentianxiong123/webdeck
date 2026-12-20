@@ -55,7 +55,7 @@ export class CdpSession {
 
 export interface CdpPages {
   browser: Browser;
-  pages: Array<{ id: string; page: Page }>;
+  pages: Array<{ id: string; page: Page; browser: BrowserConfig }>;
   close(): Promise<void>;
 }
 
@@ -76,7 +76,11 @@ export function makeTargetId(url: string, used: Set<string>): string {
 }
 
 /** 一次连接 CDP，发现所有匹配页面（不新开 tab）；每页给稳定可读的 target id。 */
-export async function openAllPages(config: BrowserConfig, browserType: any = chromium): Promise<CdpPages> {
+export async function openAllPages(
+  config: BrowserConfig,
+  browserType: any = chromium,
+  targets: Array<{ id: string; browser: BrowserConfig }> = [],
+): Promise<CdpPages> {
   let browser: Browser;
   try {
     browser = await browserType.connectOverCDP(config.cdp_url);
@@ -88,26 +92,61 @@ export async function openAllPages(config: BrowserConfig, browserType: any = chr
     await browser.close().catch(() => undefined);
     throw new BrowserError("浏览器没有可用上下文");
   }
-  const found: Page[] = [];
+  const allPages: Page[] = [];
   for (const ctx of contexts) {
     for (const candidate of ctx.pages()) {
-      const url = candidate.url();
-      if (!/^https?:/i.test(url)) continue;
-      if (config.page_url_contains && !url.includes(config.page_url_contains)) continue;
-      found.push(candidate);
+      if (/^https?:/i.test(candidate.url())) allPages.push(candidate);
     }
   }
-  if (!found.length) {
+  try {
+    if (!targets.length) {
+      const found = allPages.filter((p) => !config.page_url_contains || p.url().includes(config.page_url_contains));
+      if (!found.length) {
+        throw new BrowserError(
+          `未找到 URL 包含 ${JSON.stringify(config.page_url_contains)} 的页面（不会自动新开 tab）`,
+        );
+      }
+      const used = new Set<string>();
+      return {
+        browser,
+        pages: found.map((page) => ({ id: makeTargetId(page.url(), used), page, browser: config })),
+        close: async () => { await browser.close().catch(() => undefined); },
+      };
+    }
+    // 指向要清：同一页面不得同时匹配多个 target
+    for (const p of allPages) {
+      const hits = targets.filter((t) => p.url().includes(t.browser.page_url_contains));
+      if (hits.length > 1) {
+        throw new BrowserError(`页面同时匹配多个 target（${hits.map((h) => h.id).join(", ")}）: ${p.url()}`);
+      }
+    }
+    const usedPages = new Set<Page>();
+    const usedIds = new Set<string>();
+    const out: Array<{ id: string; page: Page; browser: BrowserConfig }> = [];
+    for (const target of targets) {
+      const matched = allPages.filter((p) =>
+        p.url().includes(target.browser.page_url_contains) && !usedPages.has(p));
+      if (!matched.length) {
+        throw new BrowserError(`target ${target.id} 找不到匹配页面（page_url_contains=${JSON.stringify(target.browser.page_url_contains)}）`);
+      }
+      let n = 1;
+      for (const page of matched) {
+        usedPages.add(page);
+        let id: string;
+        if (!usedIds.has(target.id)) {
+          id = target.id;
+        } else {
+          n = Math.max(n, 2);
+          while (usedIds.has(`${target.id}#${n}`)) n += 1;
+          id = `${target.id}#${n}`;
+        }
+        usedIds.add(id);
+        out.push({ id, page, browser: target.browser });
+      }
+    }
+    return { browser, pages: out, close: async () => { await browser.close().catch(() => undefined); } };
+  } catch (e) {
     await browser.close().catch(() => undefined);
-    throw new BrowserError(
-      `未找到 URL 包含 ${JSON.stringify(config.page_url_contains)} 的页面（不会自动新开 tab）`,
-    );
+    throw e;
   }
-  const used = new Set<string>();
-  const pages = found.map((page) => ({ id: makeTargetId(page.url(), used), page }));
-  return {
-    browser,
-    pages,
-    close: async () => { await browser.close().catch(() => undefined); },
-  };
 }

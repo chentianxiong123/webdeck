@@ -91,12 +91,18 @@ export type ModelConfig = z.infer<typeof ModelCfg>;
 export type AgentConfig = z.infer<typeof AgentCfg>;
 export type SchedulerConfig = z.infer<typeof SchedulerCfg>;
 
+export interface TargetConfig {
+  id: string;
+  browser: BrowserConfig;
+}
+
 export interface AppConfig {
   workspace: string;
   state_dir: string;
   fence_job: string;
   fence_result: string;
   browser: BrowserConfig;
+  targets: TargetConfig[];
   model: ModelConfig;
   agent: AgentConfig;
   agents: Record<string, AgentConfig>;
@@ -150,6 +156,7 @@ export function defaultConfig(): AppConfig {
     fence_job: "agentjob",
     fence_result: "agentresult",
     browser: BrowserCfg.parse({}),
+    targets: [],
     model: ModelCfg.parse({}),
     agent: AgentCfg.parse({}),
     agents: {},
@@ -174,7 +181,8 @@ export function loadConfig(configPath?: string): AppConfig {
     }
   }
 
-  let rawBrowser: Record<string, any> = { ...(raw.browser || {}) };
+  const userRawBrowser: Record<string, any> = { ...(raw.browser || {}) };
+  let rawBrowser: Record<string, any> = { ...userRawBrowser };
   if (rawBrowser.platform_key) {
     const dataPathRaw = String(rawBrowser.platforms_data_path || "");
     if (!dataPathRaw) {
@@ -186,6 +194,34 @@ export function loadConfig(configPath?: string): AppConfig {
 
   try {
     const browser = BrowserCfg.parse(rawBrowser);
+    const baseForTargets: Record<string, any> = { ...userRawBrowser };
+    delete baseForTargets.platform_key;
+    delete baseForTargets.platforms_data_path;
+    const targetList: TargetConfig[] = [];
+    const seenTargetIds = new Set<string>();
+    const rawTargets = Array.isArray(raw.targets) ? raw.targets : [];
+    for (const rawTarget of rawTargets) {
+      if (!rawTarget || typeof rawTarget !== "object") throw new ConfigError("targets 每一项必须是表");
+      const id = String((rawTarget as any).id || "").trim();
+      if (!id) throw new ConfigError("targets[].id 不能为空");
+      if (seenTargetIds.has(id)) throw new ConfigError(`targets id 重复: ${id}`);
+      seenTargetIds.add(id);
+      const targetFields: Record<string, any> = { ...(rawTarget as any) };
+      delete targetFields.id;
+      let targetBrowser: Record<string, any> = { ...baseForTargets, ...targetFields };
+      if (targetFields.platform_key) {
+        const dataPathRaw = String(targetFields.platforms_data_path || "");
+        if (!dataPathRaw) throw new ConfigError(`target ${id}: platform_key 需要同时配置 platforms_data_path`);
+        const dataPath = path.isAbsolute(dataPathRaw) ? dataPathRaw : path.join(baseDir, dataPathRaw);
+        const platformFields = loadPlatformBrowserFields(dataPath, String(targetFields.platform_key));
+        targetBrowser = { ...baseForTargets, ...platformFields, ...targetFields };
+      }
+      const parsedBrowser = BrowserCfg.parse(targetBrowser);
+      if (!parsedBrowser.page_url_contains) {
+        throw new ConfigError(`target ${id}: 必须配置 page_url_contains（指向要清）`);
+      }
+      targetList.push({ id, browser: parsedBrowser });
+    }
     const model = ModelCfg.parse(raw.model || {});
     const agent = AgentCfg.parse(raw.agent || {});
     const agentsRaw = raw.agents && typeof raw.agents === "object" ? raw.agents : {};
@@ -202,6 +238,7 @@ export function loadConfig(configPath?: string): AppConfig {
       fence_job: String(raw.fence_job ?? "agentjob"),
       fence_result: String(raw.fence_result ?? "agentresult"),
       browser,
+      targets: targetList,
       model,
       agent,
       agents,
@@ -235,6 +272,13 @@ export function serializeConfigToml(cfg: AppConfig): string {
     lines.push("", `[${section}]`);
     const obj = cfg[section] as Record<string, unknown>;
     for (const [k, v] of Object.entries(obj)) {
+      if (v === undefined || v === null) continue;
+      lines.push(`${k} = ${tomlValue(v)}`);
+    }
+  }
+  for (const t of cfg.targets || []) {
+    lines.push("", "[[targets]]", `id = ${tomlValue(t.id)}`);
+    for (const [k, v] of Object.entries(t.browser as Record<string, unknown>)) {
       if (v === undefined || v === null) continue;
       lines.push(`${k} = ${tomlValue(v)}`);
     }
