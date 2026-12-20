@@ -1,3 +1,10 @@
-/** 本地子代理客户端工厂：openai 直连或官方 SDK 长命 worker 池。 */
+/** 本地子代理工厂：default/命名多 agent 池 + 长命 worker。 */
 
-export { buildDriverOptions, DriverClient, makeClient } from "./workers.ts";
+export {
+  AgentPool,
+  buildDriverOptions,
+  buildDriverOptionsFor,
+  DriverClient,
+  makeClient,
+  makePool,
+} from "./workers.ts";

@@ -1,0 +1,105 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { ChatPage, Turn } from "../src/chatpage.ts";
+import { MultiLoopRunner } from "../src/multi_loop.ts";
+import { WebDeckError } from "../src/errors.ts";
+import { cfgFor, mkTmp } from "./helpers.ts";
+
+class ScriptedPage implements ChatPage {
+  turns: Turn[];
+  submitted: string[] = [];
+  resumed: any[] = [];
+  constructor(turns: Turn[] = []) { this.turns = turns; }
+  async waitForTurn(_after?: string | null): Promise<Turn> {
+    if (!this.turns.length) throw new Error("no more turns");
+    return this.turns.shift()!;
+  }
+  async submit(text: string): Promise<void> { this.submitted.push(text); }
+  async resume(s: any): Promise<void> { this.resumed.push(s); }
+}
+
+function turn(task: string, key: string, cid: string): Turn {
+  return { key, cid, text: `说明\n\n\`\`\`agentjob\ntask = ${task}\nscope = s\n\`\`\`\n` };
+}
+
+test("多 web chat 目标：独立 state/续接/回灌目标 header", async () => {
+  const dir = mkTmp();
+  const cfg = cfgFor(dir);
+  const a = new ScriptedPage([turn("页面A任务", "ka", "cid-a")]);
+  const b = new ScriptedPage([turn("页面B任务", "kb", "cid-b")]);
+  const runner = new MultiLoopRunner({
+    targets: [{ id: "webA", chat: a }, { id: "webB", chat: b }],
+    config: cfg,
+    execute: async (task) => `结果:${task.task}`,
+  });
+  assert.deepEqual(runner.targetIds(), ["webA", "webB"]);
+  const rounds = await runner.run(1);
+  assert.deepEqual(rounds, { webA: 1, webB: 1 });
+  assert.equal(a.submitted.length, 1);
+  assert.equal(b.submitted.length, 1);
+  assert.ok(a.submitted[0].startsWith("[webdeck-result] page=webA agent=default"));
+  assert.ok(b.submitted[0].startsWith("[webdeck-result] page=webB agent=default"));
+  assert.ok(a.submitted[0].includes("结果:页面A任务"));
+  assert.ok(b.submitted[0].includes("结果:页面B任务"));
+  assert.ok(a.submitted[0].includes("agent=default"));
+  // 独立 conversation 文件
+  const sa = runner.status().find((x) => x.id === "webA")!;
+  const sb = runner.status().find((x) => x.id === "webB")!;
+  assert.equal(sa.cid, "cid-a");
+  assert.equal(sb.cid, "cid-b");
+});
+
+test("显式 handleTurn 只能回灌到目标页面", async () => {
+  const dir = mkTmp();
+  const cfg = cfgFor(dir);
+  const a = new ScriptedPage();
+  const b = new ScriptedPage();
+  const runner = new MultiLoopRunner({
+    targets: [{ id: "a", chat: a }, { id: "b", chat: b }],
+    config: cfg,
+    execute: async (t) => t.task,
+  });
+  const msg = await runner.handleTurn("a", turn("A", "k1", "cid-a"));
+  assert.ok(msg && msg.includes("page=a"));
+  assert.equal(a.submitted.length, 1);
+  assert.equal(b.submitted.length, 0);
+  await assert.rejects(() => runner.handleTurn("nope", turn("X", "k", "c")), WebDeckError);
+});
+
+test("多目标续接按各自 state 恢复，互不串", async () => {
+  const dir = mkTmp();
+  const cfg = cfgFor(dir);
+  const a = new ScriptedPage();
+  const b = new ScriptedPage();
+  // 先创建 runner 写入各自 conversation
+  const r1 = new MultiLoopRunner({ targets: [{ id: "a", chat: a }, { id: "b", chat: b }], config: cfg, execute: async () => "x" });
+  await r1.handleTurn("a", { key: "n1", cid: "cid-a", text: "普通聊天" });
+  await r1.handleTurn("b", { key: "n2", cid: "cid-b", text: "普通聊天" });
+  const a2 = new ScriptedPage([turn("A2", "ka", "cid-a")]);
+  const b2 = new ScriptedPage([turn("B2", "kb", "cid-b")]);
+  const r2 = new MultiLoopRunner({ targets: [{ id: "a", chat: a2 }, { id: "b", chat: b2 }], config: cfg, execute: async (t) => t.task });
+  await r2.run(1);
+  assert.deepEqual(a2.resumed[0], { cid: "cid-a", url: "" });
+  assert.deepEqual(b2.resumed[0], { cid: "cid-b", url: "" });
+});
+
+test("一个目标失败：停止其他目标并抛明确错误", async () => {
+  const dir = mkTmp();
+  const cfg = cfgFor(dir);
+  const a = new ScriptedPage([turn("A", "ka", "cid-a")]);
+  const b = new ScriptedPage();
+  const runner = new MultiLoopRunner({
+    targets: [{ id: "a", chat: a }, { id: "b", chat: b }],
+    config: cfg,
+    execute: async (t) => t.task,
+  });
+  b.waitForTurn = async () => { throw new Error("b broken"); };
+  await assert.rejects(() => runner.run(1), /多目标执行失败.*b: b broken/);
+});
+
+test("target id 重复/空目标明确拒绝", () => {
+  const cfg = cfgFor(mkTmp());
+  assert.throws(() => new MultiLoopRunner({ targets: [], config: cfg, execute: async () => "x" }), WebDeckError);
+  const p = new ScriptedPage();
+  assert.throws(() => new MultiLoopRunner({ targets: [{ id: "a", chat: p }, { id: "a", chat: p }], config: cfg, execute: async () => "x" }), /重复/);
+});

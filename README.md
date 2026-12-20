@@ -62,4 +62,4 @@ node src/cli.ts run --config config.toml
 
 ## 状态
 
-TypeScript 版已全部重写（模型/协议通信为最小行式块：只含 task/scope，禁止 JSON；单 agent 单子代理单任务）；五家本地 agent 官方 SDK 驱动（pi/claude/codex/opencode/dsh）全部对接（复用 agentlink 旧线驱动方法）；已移植 AIweb2mcp 已验证的 observer/拟人输入/错误契约/平台选择器，以及 webmcp-coder 提交确认策略。已移植 agentlink 沙箱测试框架（TestSandbox/withSandbox + 假多协议 provider + 临时目录退出清理）；web 层已收口为「扫任务块 + 回灌结果」两件事；本地子代理为 1 web + 1 个长命 SDK worker（单任务，短命兜底），子代理返回原始文本由调度器格式化回灌，支持多子代理并行扇出，并借用 AIweb2mcp `mock_llm_site` 做了 TS mock 网页框架 + 真实 Chrome 端到端/多轮压力测试（`tests/e2e_mock_web.test.ts`）。Python 旧版封存在 tag `v0.1.0-python`。旧 `mybilibili-java` 主线完整保留在分支 `legacy/mybilibili-java`。
+TypeScript 版已全部重写（模型/协议通信为最小行式块：task/scope/可选 agent，禁止 JSON）；五家本地 agent 官方 SDK 驱动（pi/claude/codex/opencode/dsh）全部对接；已移植 AIweb2mcp 的 observer/拟人输入/错误契约/平台选择器与 webmcp-coder 提交确认策略；支持**多个 web chat 页面共存**（每页独立 state/续接/回灌，header 带 page/agent）与**多个下游 agent 共存**（`[agents.<name>]`，同 agent 串行、不同 agent 并行）；复用 agentlink 沙箱/假 provider 测试框架与 AIweb2mcp mock 网页框架，155 个全 mock 测试（含真实 Chrome headless 对 mock 站的端到端）。Python 旧版封存在 tag `v0.1.0-python`。旧 `mybilibili-java` 主线完整保留在分支 `legacy/mybilibili-java`。

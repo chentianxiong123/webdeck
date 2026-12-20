@@ -3,15 +3,13 @@
 
 import fs from "node:fs";
 import process from "node:process";
-import { makeClient } from "./agents.ts";
-import { CdpSession } from "./browser.ts";
+import { makePool } from "./agents.ts";
+import { openAllPages } from "./browser.ts";
 import { PlaywrightChatPage } from "./chatpage.ts";
 import { loadConfig, type AppConfig } from "./config.ts";
 import { WebDeckError } from "./errors.ts";
-import { WebDeckLoop } from "./loop.ts";
+import { MultiLoopRunner } from "./multi_loop.ts";
 import { parseAgentJob, renderAgentJobBlock } from "./protocol.ts";
-import { StateStore } from "./state.ts";
-import { SubagentRunner } from "./subagent.ts";
 import { servePanel } from "./panel_server.ts";
 import { driverNames } from "./drivers/index.ts";
 
@@ -68,24 +66,20 @@ function cmdParse(args: string[]): number {
 }
 
 async function runAsync(cfg: AppConfig, maxRounds: number | null): Promise<number> {
-  const state = new StateStore(cfg.state_dir);
-  const client = makeClient(cfg);
-  const cdp = await CdpSession.open(cfg.browser);
+  const pool = makePool(cfg);
+  const group = await openAllPages(cfg.browser);
   try {
-    const page = new PlaywrightChatPage(cdp.page, cfg.browser);
-    const runner = new SubagentRunner(client, cfg.workspace);
-    const loop = new WebDeckLoop({
-      page,
-      config: cfg,
-      state,
-      execute: (task) => runner.execute(task),
-    });
-    const rounds = await loop.run(maxRounds);
-    console.log(`完成 ${rounds} 轮回灌`);
+    const targets = group.pages.map(({ id, page }) => ({
+      id,
+      chat: new PlaywrightChatPage(page, cfg.browser),
+    }));
+    const multi = new MultiLoopRunner({ targets, config: cfg, execute: (task) => pool.run(task) });
+    const rounds = await multi.run(maxRounds);
+    console.log(`完成回灌: ${Object.entries(rounds).map(([id, n]) => `${id}=${n}`).join(", ")}`);
     return 0;
   } finally {
-    if (client.close) await client.close().catch(() => undefined);
-    await cdp.close();
+    await pool.close().catch(() => undefined);
+    await group.close();
   }
 }
 

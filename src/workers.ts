@@ -1,18 +1,22 @@
-/** 本地子代理执行器：长命 SDK worker（可池化成 N 个手）+ 单次 OpenAI 客户端。 */
+/** 多 agent 执行器：default + [agents.*] 各自独立长命 worker；同 agent 串行、不同 agent 并行。 */
 
 import path from "node:path";
-import type { AppConfig } from "./config.ts";
+import type { AgentConfig, AppConfig, ModelConfig } from "./config.ts";
 import { getDriver, type AgentDriver } from "./drivers/index.ts";
-import { LocalModelClient, type WorkerClient } from "./subagent.ts";
+import { LocalModelClient, SubagentRunner, type WorkerClient } from "./subagent.ts";
 import { SubagentError } from "./errors.ts";
+import type { AgentJobInput } from "./protocol.ts";
 
-export function buildDriverOptions(cfg: AppConfig): any {
-  const a = cfg.agent;
-  const sandbox = a.sandbox ? path.resolve(a.sandbox_dir || path.join(cfg.state_dir, "sandbox")) : undefined;
+export function buildDriverOptionsFor(agent: AgentConfig, workspace: string, stateDir: string, name = "default"): any {
+  const a = agent;
+  const baseSandbox = a.sandbox_dir || path.join(stateDir, "sandbox");
+  const sandbox = a.sandbox
+    ? path.resolve(name === "default" ? baseSandbox : path.join(baseSandbox, name))
+    : undefined;
   const env: Record<string, string> = { ...a.env };
   if (a.codex_home) env.CODEX_HOME = a.codex_home;
   return {
-    cwd: cfg.workspace,
+    cwd: workspace,
     model: a.model || undefined,
     provider: a.provider || undefined,
     baseUrl: a.base_url || undefined,
@@ -39,6 +43,10 @@ export function buildDriverOptions(cfg: AppConfig): any {
       config: a.opencode_config,
     },
   };
+}
+
+export function buildDriverOptions(cfg: AppConfig): any {
+  return buildDriverOptionsFor(cfg.agent, cfg.workspace, cfg.state_dir, "default");
 }
 
 /** 一个长命 SDK worker：同一个 session 跨任务保留上下文；出错销毁，下次自动重建。 */
@@ -86,6 +94,70 @@ export class DriverClient implements WorkerClient {
   async close(): Promise<void> {
     await this.reset();
   }
+}
+
+function createWorkerClient(cfg: AppConfig, name: string, agent: AgentConfig): WorkerClient {
+  if (agent.mode === "openai") {
+    const model: ModelConfig = {
+      ...cfg.model,
+      base_url: agent.base_url || cfg.model.base_url,
+      api_key: agent.api_key || cfg.model.api_key,
+      model: agent.model || cfg.model.model,
+      timeout_s: agent.request_timeout_s ?? cfg.model.timeout_s,
+    };
+    return new LocalModelClient(model);
+  }
+  return new DriverClient(agent.mode, buildDriverOptionsFor(agent, cfg.workspace, cfg.state_dir, name));
+}
+
+interface AgentEntry {
+  name: string;
+  client: WorkerClient;
+  runner: SubagentRunner;
+  chain: Promise<void>;
+}
+
+export class AgentPool {
+  private entries = new Map<string, AgentEntry>();
+
+  constructor(cfg: AppConfig, injected: Record<string, WorkerClient> = {}) {
+    const specs: Array<[string, AgentConfig]> = [["default", cfg.agent], ...Object.entries(cfg.agents || {})];
+    for (const [name, agent] of specs) {
+      const client = injected[name] ?? createWorkerClient(cfg, name, agent);
+      this.entries.set(name, {
+        name,
+        client,
+        runner: new SubagentRunner(client, cfg.workspace),
+        chain: Promise.resolve(),
+      });
+    }
+  }
+
+  names(): string[] {
+    return [...this.entries.keys()];
+  }
+
+  async run(task: AgentJobInput): Promise<string> {
+    const name = (task.agent || "").trim() || "default";
+    const entry = this.entries.get(name);
+    if (!entry) {
+      throw new SubagentError(`未知 agent: ${name}（可用: ${this.names().join(", ")}）`);
+    }
+    const job = entry.chain.then(
+      () => entry.runner.execute({ task: task.task, scope: task.scope || "" }),
+      () => entry.runner.execute({ task: task.task, scope: task.scope || "" }),
+    );
+    entry.chain = job.then(() => undefined, () => undefined);
+    return job;
+  }
+
+  async close(): Promise<void> {
+    await Promise.all([...this.entries.values()].map((e) => Promise.resolve(e.client.close?.()).catch(() => undefined)));
+  }
+}
+
+export function makePool(cfg: AppConfig, injected: Record<string, WorkerClient> = {}): AgentPool {
+  return new AgentPool(cfg, injected);
 }
 
 export function makeClient(cfg: AppConfig): WorkerClient {

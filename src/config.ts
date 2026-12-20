@@ -47,7 +47,7 @@ const ModelCfg = z.object({
   temperature: z.number().default(0),
 }).strict();
 
-const AgentCfg = z.object({
+export const AgentCfg = z.object({
   mode: z.enum(["openai", "pi", "claude", "codex", "opencode", "dsh"]).default("openai"),
   sandbox: z.boolean().default(true),
   sandbox_dir: z.string().default(""),
@@ -99,6 +99,7 @@ export interface AppConfig {
   browser: BrowserConfig;
   model: ModelConfig;
   agent: AgentConfig;
+  agents: Record<string, AgentConfig>;
   scheduler: SchedulerConfig;
 }
 
@@ -151,6 +152,7 @@ export function defaultConfig(): AppConfig {
     browser: BrowserCfg.parse({}),
     model: ModelCfg.parse({}),
     agent: AgentCfg.parse({}),
+    agents: {},
     scheduler: SchedulerCfg.parse({}),
   };
 }
@@ -186,6 +188,12 @@ export function loadConfig(configPath?: string): AppConfig {
     const browser = BrowserCfg.parse(rawBrowser);
     const model = ModelCfg.parse(raw.model || {});
     const agent = AgentCfg.parse(raw.agent || {});
+    const agentsRaw = raw.agents && typeof raw.agents === "object" ? raw.agents : {};
+    const agents: Record<string, AgentConfig> = {};
+    for (const [name, val] of Object.entries(agentsRaw)) {
+      if (!name || name === "default") throw new ConfigError("agents 名称不能为空或 default（default 使用 [agent] 段）");
+      agents[name] = AgentCfg.parse(val || {});
+    }
     const scheduler = SchedulerCfg.parse(raw.scheduler || {});
     const toAbs = (p: string) => (path.isAbsolute(p) ? p : path.resolve(baseDir, p));
     return {
@@ -196,6 +204,7 @@ export function loadConfig(configPath?: string): AppConfig {
       browser,
       model,
       agent,
+      agents,
       scheduler,
     };
   } catch (e: any) {
@@ -226,6 +235,14 @@ export function serializeConfigToml(cfg: AppConfig): string {
     lines.push("", `[${section}]`);
     const obj = cfg[section] as Record<string, unknown>;
     for (const [k, v] of Object.entries(obj)) {
+      if (v === undefined || v === null) continue;
+      lines.push(`${k} = ${tomlValue(v)}`);
+    }
+  }
+  for (const [name, ac] of Object.entries(cfg.agents || {})) {
+    const header = /^[A-Za-z0-9_-]+$/.test(name) ? name : JSON.stringify(name);
+    lines.push("", `[agents.${header}]`);
+    for (const [k, v] of Object.entries(ac as Record<string, unknown>)) {
       if (v === undefined || v === null) continue;
       lines.push(`${k} = ${tomlValue(v)}`);
     }

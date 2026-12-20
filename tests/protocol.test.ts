@@ -57,3 +57,14 @@ test("extractAllFencedBlocks 带语言与无语言块都提取", () => {
   const blocks = extractAllFencedBlocks("```agentjob\na\n```\n```\nb\n```\n```js\nc\n```");
   assert.deepEqual(blocks.map((b) => b.lang), ["agentjob", "", "js"]);
 });
+
+test("agent 字段：解析可选、渲染、未知字段仍拒绝；结果 header 带 page/agent", () => {
+  const withAgent = renderAgentJobBlock({ task: "查", scope: "s", agent: "coder" });
+  const job = parseAgentJob(withAgent)!;
+  assert.equal(job.agent, "coder");
+  assert.equal(parseAgentJob("```agentjob\ntask = x\n```")!.agent, "");
+  assert.throws(() => parseAgentJob("```agentjob\ntask = x\nagent = \n```"), ProtocolError);
+  const msg = renderResultMessage("ok", "agentresult", { page: "webA", agent: "coder" });
+  assert.match(msg, /^\[webdeck-result\] page=webA agent=coder/);
+  assert.match(renderResultMessage("ok"), /^\[webdeck-result\]\n/);
+});

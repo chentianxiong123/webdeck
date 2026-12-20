@@ -52,3 +52,62 @@ export class CdpSession {
     await this.browser.close().catch(() => undefined);
   }
 }
+
+export interface CdpPages {
+  browser: Browser;
+  pages: Array<{ id: string; page: Page }>;
+  close(): Promise<void>;
+}
+
+export function makeTargetId(url: string, used: Set<string>): string {
+  let base = "page";
+  try {
+    const u = new URL(url);
+    base = `${u.host}${u.pathname}${u.search}`.replace(/\/+$/, "") || u.host || "page";
+  } catch {
+    base = "page";
+  }
+  base = base.replace(/[^A-Za-z0-9._-]/g, "_") || "page";
+  let id = base;
+  let n = 2;
+  while (used.has(id)) id = `${base}#${n++}`;
+  used.add(id);
+  return id;
+}
+
+/** 一次连接 CDP，发现所有匹配页面（不新开 tab）；每页给稳定可读的 target id。 */
+export async function openAllPages(config: BrowserConfig, browserType: any = chromium): Promise<CdpPages> {
+  let browser: Browser;
+  try {
+    browser = await browserType.connectOverCDP(config.cdp_url);
+  } catch (e: any) {
+    throw new BrowserError(`连接 CDP 失败（${config.cdp_url}）: ${e?.message || e}`);
+  }
+  const contexts = browser.contexts();
+  if (!contexts.length) {
+    await browser.close().catch(() => undefined);
+    throw new BrowserError("浏览器没有可用上下文");
+  }
+  const found: Page[] = [];
+  for (const ctx of contexts) {
+    for (const candidate of ctx.pages()) {
+      const url = candidate.url();
+      if (!/^https?:/i.test(url)) continue;
+      if (config.page_url_contains && !url.includes(config.page_url_contains)) continue;
+      found.push(candidate);
+    }
+  }
+  if (!found.length) {
+    await browser.close().catch(() => undefined);
+    throw new BrowserError(
+      `未找到 URL 包含 ${JSON.stringify(config.page_url_contains)} 的页面（不会自动新开 tab）`,
+    );
+  }
+  const used = new Set<string>();
+  const pages = found.map((page) => ({ id: makeTargetId(page.url(), used), page }));
+  return {
+    browser,
+    pages,
+    close: async () => { await browser.close().catch(() => undefined); },
+  };
+}

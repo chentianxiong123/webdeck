@@ -77,3 +77,36 @@ test("loadPlatformBrowserFields 错误与空字段过滤", () => {
   fs.writeFileSync(p, "not json");
   assert.throws(() => loadPlatformBrowserFields(p, "k"), ConfigError);
 });
+
+test("命名 agents：[agents.*] 解析、与 default 合并、禁用 default 名、序列化往返", async () => {
+  const { serializeConfigToml } = await import("../src/config.ts");
+  const dir = mkTmp();
+  const p = path.join(dir, "config.toml");
+  fs.writeFileSync(p, [
+    "[agent]",
+    'mode = "openai"',
+    '[agents.coder]',
+    'mode = "pi"',
+    'model = "agnes/agnes-3.0-flash"',
+    'provider = "cpa"',
+    '[agents.reviewer]',
+    'mode = "openai"',
+    'model = "m2"',
+  ].join("\n"));
+  const cfg = loadConfig(p);
+  assert.equal(cfg.agent.mode, "openai");
+  assert.equal(cfg.agents.coder.mode, "pi");
+  assert.equal(cfg.agents.coder.provider, "cpa");
+  assert.equal(cfg.agents.reviewer.model, "m2");
+  const back = loadConfig(p);
+  if (false) assert.ok(back);
+  const p2 = path.join(dir, "roundtrip.toml");
+  fs.writeFileSync(p2, serializeConfigToml(cfg));
+  const rt = loadConfig(p2);
+  assert.equal(rt.agents.coder.model, "agnes/agnes-3.0-flash");
+  assert.equal(rt.agents.reviewer.mode, "openai");
+
+  const bad = path.join(dir, "bad.toml");
+  fs.writeFileSync(bad, "[agents.default]\nmode = \"openai\"\n");
+  assert.throws(() => loadConfig(bad), ConfigError);
+});

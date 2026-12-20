@@ -7,10 +7,12 @@ export const AgentJobSchema = z
   .object({
     task: z.string().min(1),
     scope: z.string().default(""),
+    agent: z.string().default(""),
   })
   .strict();
 
 export type AgentJob = z.infer<typeof AgentJobSchema>;
+export type AgentJobInput = z.input<typeof AgentJobSchema>;
 
 function fencedPattern(lang: string): RegExp {
   return new RegExp("^```" + lang + "[ \\t]*\n([\\s\\S]*?)\n```[ \\t]*$", "gm");
@@ -89,23 +91,37 @@ export function parseAgentJob(text: string, _fenceLang = "agentjob"): AgentJob |
     const m = /^([A-Za-z_][\w.]*)\s*=\s*(.*)$/.exec(line);
     if (!m) throw new ProtocolError(`任务块格式不对：应为 key = value 行（只允许 task 和 scope）: ${line}`);
     const key = m[1];
-    if (key !== "task" && key !== "scope") throw new ProtocolError(`任务块格式不对：未知字段 ${key}（只允许 task 和 scope）`);
+    if (key !== "task" && key !== "scope" && key !== "agent") {
+      throw new ProtocolError(`任务块格式不对：未知字段 ${key}（只允许 task、scope 和可选 agent）`);
+    }
     if (out[key] !== undefined) throw new ProtocolError(`字段 ${key} 重复`);
-    out[key] = decodeValue(m[2]);
+    const value = decodeValue(m[2]);
+    if (key === "agent" && !value.trim()) throw new ProtocolError("任务块格式不对：agent 不能为空（不指定就省略该行）");
+    out[key] = value;
   }
   const parsed = AgentJobSchema.safeParse(out);
   if (!parsed.success) throw new ProtocolError(`任务块格式不对：必须包含 task，可选 scope（${parsed.error.message}）`);
   return parsed.data;
 }
 
-export function renderAgentJobBlock(job: AgentJob, fenceLang = "agentjob"): string {
+export function renderAgentJobBlock(job: AgentJobInput, fenceLang = "agentjob"): string {
   const t = AgentJobSchema.parse(job);
   const lines = [`task = ${quote(t.task)}`];
   if (t.scope) lines.push(`scope = ${quote(t.scope)}`);
+  if (t.agent) lines.push(`agent = ${quote(t.agent)}`);
   return "```" + fenceLang + "\n" + lines.join("\n") + "\n```";
 }
 
 /** 回灌就是原始结果文本，唯一外壳是 agentresult 围栏。 */
-export function renderResultMessage(text: string, fenceLang = "agentresult"): string {
-  return `[webdeck-result]\n\n\`\`\`${fenceLang}\n${String(text ?? "").trim()}\n\`\`\`\n`;
+export function renderResultMessage(
+  text: string,
+  fenceLang = "agentresult",
+  meta: { page?: string; agent?: string } = {},
+): string {
+  const tags = [
+    meta.page ? `page=${meta.page}` : "",
+    meta.agent ? `agent=${meta.agent}` : "",
+  ].filter(Boolean).join(" ");
+  const header = tags ? `[webdeck-result] ${tags}` : "[webdeck-result]";
+  return `${header}\n\n\`\`\`${fenceLang}\n${String(text ?? "").trim()}\n\`\`\`\n`;
 }

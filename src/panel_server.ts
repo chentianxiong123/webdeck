@@ -4,13 +4,11 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import process from "node:process";
-import { CdpSession } from "./browser.ts";
+import { openAllPages, type CdpPages } from "./browser.ts";
 import { PlaywrightChatPage } from "./chatpage.ts";
 import { loadConfig, saveConfigToml, type AppConfig } from "./config.ts";
-import { WebDeckLoop } from "./loop.ts";
-import { makeClient } from "./agents.ts";
-import { StateStore } from "./state.ts";
-import { SubagentRunner, type WorkerClient } from "./subagent.ts";
+import { MultiLoopRunner } from "./multi_loop.ts";
+import { makePool, type AgentPool } from "./agents.ts";
 
 export interface PanelServerOptions {
   configPath: string;
@@ -24,6 +22,10 @@ function publicConfig(cfg: AppConfig): Record<string, any> {
   if (copy.model?.api_key) copy.model.api_key = "••••••";
   if (copy.agent?.api_key) copy.agent.api_key = "••••••";
   for (const k of Object.keys(copy.agent?.headers || {})) copy.agent.headers[k] = "••••••";
+  for (const ac of Object.values(copy.agents || {}) as any[]) {
+    if (ac?.api_key) ac.api_key = "••••••";
+    for (const k of Object.keys(ac?.headers || {})) ac.headers[k] = "••••••";
+  }
   return copy;
 }
 
@@ -40,6 +42,18 @@ function mergePatch(cfg: AppConfig, patch: any): AppConfig {
       next[section][k] = v;
     }
   }
+  if (patch.agents && typeof patch.agents === "object") {
+    next.agents = next.agents || {};
+    for (const [name, cfgPatch] of Object.entries(patch.agents as Record<string, any>)) {
+      if (!cfgPatch || typeof cfgPatch !== "object") continue;
+      const merged: Record<string, any> = { ...(next.agents[name] || {}) };
+      for (const [k, v] of Object.entries(cfgPatch)) {
+        if (k === "api_key" && v === "••••••") continue;
+        merged[k] = v;
+      }
+      next.agents[name] = merged;
+    }
+  }
   return next;
 }
 
@@ -51,9 +65,9 @@ export class PanelServer {
   private server: http.Server | null = null;
   private cfg: AppConfig;
   private running = false;
-  private loop: WebDeckLoop | null = null;
-  private client: WorkerClient | null = null;
-  private cdp: CdpSession | null = null;
+  private runner: MultiLoopRunner | null = null;
+  private pool: AgentPool | null = null;
+  private group: CdpPages | null = null;
   private lastError = "";
   private lastRound = 0;
   private startedAt: string | null = null;
@@ -73,8 +87,9 @@ export class PanelServer {
       started_at: this.startedAt,
       last_round: this.lastRound,
       last_error: this.lastError,
-      workers: 1,
       mode: this.cfg.agent.mode,
+      agents: ["default", ...Object.keys(this.cfg.agents || {})],
+      targets: this.runner?.status() || [],
       cdp_url: this.cfg.browser.cdp_url,
       config_path: this.configPath,
     };
@@ -89,47 +104,43 @@ export class PanelServer {
     this.cfg = loadConfig(this.configPath);
     this.lastError = "";
     this.lastRound = 0;
-    const state = new StateStore(this.cfg.state_dir);
-    const client = makeClient(this.cfg);
-    this.client = client;
-    let cdp: CdpSession | null = null;
-    let loop: WebDeckLoop;
+    const pool = makePool(this.cfg);
+    this.pool = pool;
+    let group: CdpPages | null = null;
+    let runner: MultiLoopRunner;
     try {
-      cdp = await CdpSession.open(this.cfg.browser);
-      this.cdp = cdp;
-      const page = new PlaywrightChatPage(cdp.page, this.cfg.browser);
-      const runner = new SubagentRunner(client, this.cfg.workspace);
-      loop = new WebDeckLoop({
-        page,
-        config: this.cfg,
-        state,
-        execute: (task) => runner.execute(task),
-      });
+      group = await openAllPages(this.cfg.browser);
+      this.group = group;
+      const targets = group.pages.map(({ id, page }) => ({
+        id,
+        chat: new PlaywrightChatPage(page, this.cfg.browser),
+      }));
+      runner = new MultiLoopRunner({ targets, config: this.cfg, execute: (task) => pool.run(task) });
     } catch (e) {
-      await Promise.resolve(client.close?.()).catch(() => undefined);
-      await cdp?.close().catch(() => undefined);
-      this.client = null;
-      this.cdp = null;
+      await pool.close().catch(() => undefined);
+      await group?.close().catch(() => undefined);
+      this.pool = null;
+      this.group = null;
       throw e;
     }
-    this.loop = loop;
+    this.runner = runner;
     this.running = true;
     this.startedAt = new Date().toISOString();
-    loop.run()
-      .then((n) => { this.lastRound = n; })
+    runner.run()
+      .then((rounds) => { this.lastRound = Object.values(rounds).reduce((a, b) => a + b, 0); })
       .catch((e: any) => { this.lastError = e?.message || String(e); })
       .finally(async () => {
         this.running = false;
-        this.loop = null;
-        await Promise.resolve(client.close?.()).catch(() => undefined);
-        await cdp.close().catch(() => undefined);
-        this.client = null;
-        this.cdp = null;
+        this.runner = null;
+        await pool.close().catch(() => undefined);
+        await group?.close().catch(() => undefined);
+        this.pool = null;
+        this.group = null;
       });
   }
 
   private async stopLoop(): Promise<void> {
-    this.loop?.stop();
+    this.runner?.stop();
   }
 
   private async readBody(req: http.IncomingMessage): Promise<any> {
@@ -224,10 +235,11 @@ export class PanelServer {
       this.server.close(() => resolve());
     });
     this.server = null;
-    await Promise.resolve(this.client?.close?.()).catch(() => undefined);
-    await this.cdp?.close().catch(() => undefined);
-    this.client = null;
-    this.cdp = null;
+    await Promise.resolve(this.pool?.close?.()).catch(() => undefined);
+    await this.group?.close().catch(() => undefined);
+    this.pool = null;
+    this.group = null;
+    this.runner = null;
   }
 }
 

@@ -11,6 +11,8 @@ import { WebDeckLoop } from "../src/loop.ts";
 import { renderAgentJobBlock } from "../src/protocol.ts";
 import { StateStore } from "../src/state.ts";
 import { MockChatSite, type MockMessage } from "./helpers/mock_chat_site.ts";
+import { AgentPool } from "../src/workers.ts";
+import { MultiLoopRunner } from "../src/multi_loop.ts";
 import { mkTmp } from "./helpers.ts";
 
 function findChrome(): string | null {
@@ -221,5 +223,90 @@ test("mock 网页 E2E：连续多轮回灌链（每轮回灌触发下一轮任�
     });
   } finally {
     await site.close();
+  }
+});
+
+test("mock 网页 E2E：多个 web chat + 多个下游 agent 共存，目标指向清晰", { skip: !CHROME, timeout: 60000 }, async () => {
+  const siteA = await MockChatSite.start({
+    initialMessages: [
+      { role: "user", text: "开始A" },
+      { role: "ai", text: "派给 coder\n\n" + renderAgentJobBlock({ task: "任务A", scope: "a.ts", agent: "coder" }) },
+    ],
+    reply: () => "收到A结果",
+  });
+  const siteB = await MockChatSite.start({
+    initialMessages: [
+      { role: "user", text: "开始B" },
+      { role: "ai", text: "派给 reviewer\n\n" + renderAgentJobBlock({ task: "任务B", scope: "b.ts", agent: "reviewer" }) },
+    ],
+    reply: () => "收到B结果",
+  });
+  const dir = mkTmp();
+  try {
+    await withBrowser(async (browser) => {
+      const pageA = await browser.newPage();
+      const pageB = await browser.newPage();
+      await pageA.goto(siteA.url);
+      await pageB.goto(siteB.url);
+      await pageA.locator(".ai-msg").first().waitFor({ state: "visible" });
+      await pageB.locator(".ai-msg").first().waitFor({ state: "visible" });
+      const cfg = configFor(dir);
+      cfg.agents = {
+        coder: { ...cfg.agent, mode: "openai", model: "coder" },
+        reviewer: { ...cfg.agent, mode: "openai", model: "reviewer" },
+      };
+      let active = 0;
+      let peak = 0;
+      const calls: string[] = [];
+      const worker = (name: string) => ({
+        async chat(_s: string, user: string) {
+          calls.push(`${name}:${user}`);
+          active += 1;
+          peak = Math.max(peak, active);
+          await new Promise((r) => setTimeout(r, 80));
+          active -= 1;
+          return `${name.toUpperCase()} 结果 for ${user}`;
+        },
+        async close() {},
+      });
+      const pool = new AgentPool(cfg, {
+        default: worker("default"),
+        coder: worker("coder"),
+        reviewer: worker("reviewer"),
+      });
+      try {
+        const runner = new MultiLoopRunner({
+          targets: [
+            { id: "pageA", chat: new PlaywrightChatPage(pageA, siteCfg()) },
+            { id: "pageB", chat: new PlaywrightChatPage(pageB, siteCfg()) },
+          ],
+          config: cfg,
+          execute: (task) => pool.run(task),
+        });
+        const rounds = await runner.run(1);
+        assert.deepEqual(rounds, { pageA: 1, pageB: 1 });
+        assert.equal(peak, 2, "两个不同 agent 应并行执行");
+        assert.ok(calls.some((c) => c.startsWith("coder:") && c.includes("任务A")));
+        assert.ok(calls.some((c) => c.startsWith("reviewer:") && c.includes("任务B")));
+        const qa = siteA.stats().history[0].q;
+        const qb = siteB.stats().history[0].q;
+        assert.ok(qa.startsWith("[webdeck-result] page=pageA agent=coder"));
+        assert.ok(qb.startsWith("[webdeck-result] page=pageB agent=reviewer"));
+        assert.ok(qa.includes("CODER 结果") && qa.includes("任务A"));
+        assert.ok(qb.includes("REVIEWER 结果") && qb.includes("任务B"));
+        assert.ok(!qa.includes("REVIEWER") && !qb.includes("CODER"));
+        assert.ok(fs.existsSync(path.join(cfg.state_dir, "targets", "pageA", "conversation.json")));
+        assert.ok(fs.existsSync(path.join(cfg.state_dir, "targets", "pageB", "conversation.json")));
+        await pageA.locator(".ai-msg").nth(1).waitFor({ state: "visible" });
+        await pageB.locator(".ai-msg").nth(1).waitFor({ state: "visible" });
+        assert.ok((await pageA.locator(".ai-msg").nth(1).innerText()).includes("收到A结果"));
+        assert.ok((await pageB.locator(".ai-msg").nth(1).innerText()).includes("收到B结果"));
+      } finally {
+        await pool.close();
+      }
+    });
+  } finally {
+    await siteA.close();
+    await siteB.close();
   }
 });

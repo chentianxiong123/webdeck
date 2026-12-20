@@ -3,7 +3,7 @@
 - 禁止 JSON。
 - 平时正常聊天，任务块可选；需要派发时在回复里附带一个 ` ```agentjob ` 围栏块，可与普通文字混排（一条消息最多一个块）。
 - 扫描所有代码块：任务候选块格式正确就触发；格式错误不触发并回格式提醒；普通代码块忽略。
-- 块内只有 `task` + `scope` 两行：
+- 块内有 `task` + `scope` 两行，可选 `agent = 名字`（不写 = default）；
 
 ```agentjob
 task = 找出 login 函数定义位置
@@ -22,3 +22,9 @@ scope = src/auth.ts
 
 - 单 agent / 单子代理 / 单任务；无并行、无依赖、无类型、无编号协议。
 - 会话续接：`state/conversation.json` 持久化 cid/url/calls；商汤 `conversation_mode = "title"` 按标题续接；已有提问但 cid/url 为空拒绝新开。
+
+## 多 web chat / 多 agent
+
+- 每个匹配的 web chat 页面有独立 target id，独立 `state/targets/<id>/`（续接/claims/daily 不串）。
+- 回灌 header：`[webdeck-result] page=<targetId> agent=<agentName>`，只发回产生任务块的原页面。
+- 任务块可选 `agent = <name>` 选择下游 agent；不写用 `default`；未知 agent 明确回灌失败。

@@ -114,3 +114,26 @@ test("每日计数跨 StateStore 实例持久化", () => {
   assert.equal(s2.getDailyRounds(), 2);
   assert.equal(s2.addDailyRound(), 3);
 });
+
+test("任务指定未知 agent：回灌明确失败文本（不执行默认 agent）", async () => {
+  const dir = mkTmp();
+  const page = new ScriptedPage([{
+    key: "k-agent",
+    cid: "cid-1",
+    text: "```agentjob\ntask = 查\nagent = ghost\n```",
+  }]);
+  const cfg = cfgFor(dir);
+  cfg.agents = { coder: { ...cfg.agent, mode: "openai", model: "coder" } };
+  const { AgentPool } = await import("../src/workers.ts");
+  let defaultCalled = 0;
+  const pool = new AgentPool(cfg, {
+    default: { async chat() { defaultCalled += 1; return "d"; }, async close() {} },
+    coder: { async chat() { return "c"; }, async close() {} },
+  });
+  const loop = new WebDeckLoop({ page, config: cfg, state: new StateStore(cfg.state_dir), execute: (t) => pool.run(t) });
+  assert.equal(await loop.run(1), 1);
+  assert.equal(defaultCalled, 0);
+  assert.ok(page.submitted[0].includes("失败: 未知 agent: ghost"));
+  assert.ok(page.submitted[0].startsWith("[webdeck-result] page= agent=ghost") || page.submitted[0].startsWith("[webdeck-result] agent=ghost"));
+  await pool.close();
+});

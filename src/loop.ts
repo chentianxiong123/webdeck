@@ -18,12 +18,14 @@ export class WebDeckLoop {
   private restored = false;
   private reminded = new Set<string>();
   private formatReminderCount = 0;
+  readonly targetId: string;
 
-  constructor(opts: { page: ChatPage; config: AppConfig; state: StateStore; execute: TaskExecutor }) {
+  constructor(opts: { page: ChatPage; config: AppConfig; state: StateStore; execute: TaskExecutor; targetId?: string }) {
     this.page = opts.page;
     this.config = opts.config;
     this.state = opts.state;
     this.execute = opts.execute;
+    this.targetId = opts.targetId || "";
   }
 
   private async restoreConversation(): Promise<void> {
@@ -84,7 +86,10 @@ export class WebDeckLoop {
     this.state.audit("job_claimed", { key });
     try {
       const result = await runTask(job, { execute: this.execute, config: this.config.scheduler });
-      const message = renderResultMessage(result, this.config.fence_result);
+      const message = renderResultMessage(result, this.config.fence_result, {
+        page: this.targetId || undefined,
+        agent: (job.agent || "").trim() || "default",
+      });
       await this.page.submit(message);
       this.state.addDailyRound();
       this.state.audit("job_done", { key });

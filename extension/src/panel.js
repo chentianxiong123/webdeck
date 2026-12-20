@@ -30,9 +30,13 @@ function renderStatus(s) {
   const badge = $("badge");
   badge.textContent = s.running ? "运行中" : "已连接";
   badge.className = "badge " + (s.running ? "on" : "off");
+  const targets = Array.isArray(s.targets) && s.targets.length
+    ? s.targets.map((t) => `${t.id}（calls=${t.calls}${t.cid ? "，已续接" : ""}）`).join("\n  ")
+    : "（启动后显示多个 web chat 页面）";
   $("statusLine").textContent =
-    `模式: ${s.mode} | 单 worker\n` +
+    `模式: ${s.mode} | agents: ${(s.agents || []).join(", ")}\n` +
     `CDP: ${s.cdp_url}\n` +
+    `web chat 目标:\n  ${targets}\n` +
     `最近轮次: ${s.last_round}${s.started_at ? " | 启动: " + s.started_at : ""}`;
   $("errLine").textContent = s.last_error || "";
 }

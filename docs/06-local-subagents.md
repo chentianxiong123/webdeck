@@ -1,5 +1,7 @@
-# 06 · 本地子代理（单 worker）
+# 06 · 本地子代理（多 agent 共存）
 
-- 1 个 web 大脑 + 1 个本地子代理，单任务串行。
-- 无系统提示词、无输出格式约束：只发任务和范围，返回什么文本就当结果。
-- SDK 模式保持一个长命 session；出错销毁重建。
+- `[agent]` = default；`[agents.<name>]` = 命名下游 agent；各自独立长命 worker/session。
+- 任务块可选 `agent = <name>` 指定下游；不写路由到 default；未知名字明确回灌 `失败: 未知 agent: ...`。
+- 同一 agent 的并发请求排队串行（不触发 worker busy）；不同 agent 并行执行。
+- 失败销毁该 agent 的 session，下个任务重建；关闭时全部清理。
+- 子代理不约束输出：只发 `任务/范围`，返回文本直接回灌。

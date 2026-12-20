@@ -54,3 +54,39 @@ test("CdpSession 找不到匹配页/无上下文/连接失败都报 BrowserError
     BrowserError,
   );
 });
+
+test("openAllPages：发现全部匹配 http 页面、分配给唯一 target id、不新开 tab", async () => {
+  const { openAllPages, makeTargetId } = await import("../src/browser.ts");
+  const p1 = { url: () => "https://chat.example/a", context: () => ({}) };
+  const p2 = { url: () => "https://chat.example/a", context: () => ({}) };
+  const p3 = { url: () => "https://other.example/x", context: () => ({}) };
+  const p4 = { url: () => "about:blank", context: () => ({}) };
+  let closed = false;
+  const browser = {
+    contexts: () => [{ pages: () => [p1, p2, p3, p4], newPage: async () => { throw new Error("不应新开 tab"); } }],
+    close: async () => { closed = true; },
+  };
+  const group = await openAllPages(cfg({ page_url_contains: "chat.example" }), { connectOverCDP: async () => browser });
+  assert.equal(group.pages.length, 2);
+  assert.equal(new Set(group.pages.map((x) => x.id)).size, 2);
+  assert.ok(group.pages[0].id.includes("chat.example_a"));
+  assert.ok(group.pages[1].id.endsWith("#2"));
+  await group.close();
+  assert.equal(closed, true);
+  assert.equal(makeTargetId("https://x/y", new Set()), "x_y");
+});
+
+test("openAllPages：无匹配页/连接失败抛 BrowserError 并断开", async () => {
+  const { openAllPages } = await import("../src/browser.ts");
+  let closed = false;
+  const browser = { contexts: () => [{ pages: () => [{ url: () => "about:blank" }] }], close: async () => { closed = true; } };
+  await assert.rejects(
+    () => openAllPages(cfg({ page_url_contains: "chat.example" }), { connectOverCDP: async () => browser }),
+    BrowserError,
+  );
+  assert.equal(closed, true);
+  await assert.rejects(
+    () => openAllPages(cfg(), { connectOverCDP: async () => { throw new Error("refused"); } }),
+    BrowserError,
+  );
+});
