@@ -55,20 +55,20 @@ export class WebDeckLoop {
     }
     this.recordTurn(turn);
     if (!job) return null;
-    const key = blockKey(turn.key, `${job.id}:${JSON.stringify(job)}`);
-    if (!this.state.tryClaim(key, { id: job.id, turn_key: turn.key })) {
-      this.state.audit("duplicate_skipped", { turn_key: turn.key, id: job.id });
+    const key = blockKey(turn.key, JSON.stringify(job));
+    if (!this.state.tryClaim(key, { turn_key: turn.key })) {
+      this.state.audit("duplicate_skipped", { turn_key: turn.key });
       return null;
     }
-    this.state.audit("job_claimed", { key, id: job.id });
+    this.state.audit("job_claimed", { key });
     try {
       const result = await runTask(job, { execute: this.execute, config: this.config.scheduler });
-      const message = renderResultMessage(job.id, result, this.config.fence_result);
+      const message = renderResultMessage(result, this.config.fence_result);
       await this.page.submit(message);
-      this.state.audit("job_done", { key, id: job.id });
+      this.state.audit("job_done", { key });
       return message;
     } catch (e: any) {
-      this.state.audit("job_failed", { key, id: job.id, error: e?.message || String(e) });
+      this.state.audit("job_failed", { key, error: e?.message || String(e) });
       throw e;
     }
   }
