@@ -133,3 +133,45 @@ test("同平台手动切会话：adoptSession 接受新 cid，回灌进新会话
   assert.equal(state.getConversation()?.cid, "cid-new");
   assert.equal(state.getConversation()?.calls, 2);
 });
+
+test("多会话平等持久化：切到新会话不覆盖旧会话 state，切回来仍续旧 claims/calls", async () => {
+  const dir = mkTmp();
+  const cfg = cfgFor(dir);
+  const stores = new Map<string, StateStore>();
+  const stateForConversation = ({ cid }: { cid: string; url: string; platform: string }) => {
+    let s = stores.get(cid);
+    if (!s) {
+      s = new StateStore(`${cfg.state_dir}/conversations/testplat/${cid}`);
+      stores.set(cid, s);
+    }
+    return s;
+  };
+  const targetState = new StateStore(`${cfg.state_dir}/targets/tab1`);
+  const page: any = {
+    submitted: [],
+    adopted: [],
+    adoptSession(cid: string) { this.adopted.push(cid); },
+    async submit(text: string) { this.submitted.push(text); },
+  };
+  const loop = new WebDeckLoop({
+    page, config: cfg, state: targetState, execute: async (t) => `res:${t.task}`,
+    targetId: "tab1", platform: "plat", stateForConversation,
+  });
+  const mkTurn = (cid: string, key: string, task: string) => ({
+    key, cid, text: `\`\`\`agentjob\ntask = ${task}\nscope = s\n\`\`\``,
+  });
+  const tOld1 = mkTurn("cid-old", "k1", "旧1");
+  await loop.handleTurn(tOld1);
+  await loop.handleTurn(mkTurn("cid-new", "k2", "新1"));
+  await loop.handleTurn(mkTurn("cid-old", "k3", "旧2"));
+  // 旧会话 state 保存了两次调用（不是被新会话清空/覆盖）
+  assert.equal(stores.get("cid-old")!.getConversation()?.calls, 2);
+  assert.equal(stores.get("cid-new")!.getConversation()?.calls, 1);
+  // 旧会话 claims 仍去重：重放旧1 不执行
+  const before = page.submitted.length;
+  const replay = await loop.handleTurn(tOld1);
+  assert.equal(replay, null);
+  assert.equal(page.submitted.length, before);
+  // target 只是视图指针，最后显示 cid-old
+  assert.equal(targetState.getConversation()?.cid, "cid-old");
+});

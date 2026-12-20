@@ -28,6 +28,7 @@ scope = src/auth.ts
 - 每个匹配的 web chat 页面有独立 target id，独立 `state/targets/<id>/`（续接/claims/daily 不串）。
 - `[[targets]]` 是「可用平台」不是「必须全开」：当天只开某平台就只挂它；后来打开的 target tab 会自动挂载，关掉的 tab 自动卸载（面板常驻模式）。
 - 回灌 header：`[webdeck-result] page=<targetId> agent=<agentName>`，只发回产生任务块的原页面。
-- 同平台（同 host）多个 tab/会话由平台锁串行执行任务轮次（对齐 AIweb2mcp platform lock）；跨平台并行。
-- 同一 tab 手动切换同平台会话：loop 会 adopt 当前 cid，回灌进新会话并更新该 target 的 state。
+- 同平台（同 host）多个 tab/会话全部平等进入同一 FIFO 平台队列串行执行（对齐 AIweb2mcp platform lock）；跨平台并行。
+- 会话状态按 `(平台, cid/url)` 独立持久化到 `state/conversations/...`；切到新会话不覆盖旧会话，所有会话平等保留各自 claims/calls/audit。
+- target/tab 只记录当前视图指针用于恢复；不存在“只有当前活跃 tab/会话才可调度”的概念。
 - 任务块可选 `agent = <name>` 选择下游 agent；不写用 `default`；未知 agent 明确回灌失败。

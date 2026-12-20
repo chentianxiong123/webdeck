@@ -143,3 +143,16 @@ test("同平台多 tab 串行执行，跨平台并行", async () => {
   assert.ok(a.submitted[0].includes("page=same#1"));
   assert.ok(b.submitted[0].includes("page=same#2"));
 });
+
+test("同平台公平 FIFO 调度：按进入平台队列的先后执行", async () => {
+  const { KeyedMutex } = await import("../src/targets.ts");
+  const lock = new KeyedMutex();
+  const order: string[] = [];
+  const job = (name: string, delay: number) => lock.run("plat", async () => {
+    order.push(`${name}:start`);
+    await new Promise((r) => setTimeout(r, delay));
+    order.push(`${name}:end`);
+  });
+  await Promise.all([job("a", 30), job("b", 10), job("c", 5)]);
+  assert.deepEqual(order, ["a:start", "a:end", "b:start", "b:end", "c:start", "c:end"]);
+});

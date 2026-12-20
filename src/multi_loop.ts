@@ -8,6 +8,7 @@ import { WebDeckLoop } from "./loop.ts";
 import type { TaskExecutor } from "./scheduler.ts";
 import { StateStore } from "./state.ts";
 import { KeyedMutex } from "./targets.ts";
+import { conversationStore } from "./conversation_state.ts";
 
 export interface TargetSpec {
   id: string;
@@ -46,7 +47,9 @@ export class MultiLoopRunner {
         state,
         execute: opts.execute,
         targetId: spec.id,
+        platform,
         roundLock: (fn) => locks.run(platform, fn),
+        stateForConversation: (info) => conversationStore(opts.config, platform, info),
       });
       const entry: TargetEntry = { id: spec.id, chat: spec.chat, state, loop };
       this.entries.push(entry);

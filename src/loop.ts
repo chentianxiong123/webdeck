@@ -12,6 +12,9 @@ export class WebDeckLoop {
   private page: ChatPage;
   private config: AppConfig;
   private state: StateStore;
+  private targetState: StateStore;
+  private stateForConversation: ((info: { cid: string; url: string; platform: string }) => StateStore) | null;
+  private platformKey: string;
   private execute: TaskExecutor;
   private stopped = false;
   private stopResolve: (() => void) | null = null;
@@ -27,14 +30,19 @@ export class WebDeckLoop {
     state: StateStore;
     execute: TaskExecutor;
     targetId?: string;
+    platform?: string;
     roundLock?: <T>(fn: () => Promise<T>) => Promise<T>;
+    stateForConversation?: (info: { cid: string; url: string; platform: string }) => StateStore;
   }) {
     this.page = opts.page;
     this.config = opts.config;
     this.state = opts.state;
+    this.targetState = opts.state;
     this.execute = opts.execute;
     this.targetId = opts.targetId || "";
+    this.platformKey = opts.platform || this.targetId.split("#")[0] || "default";
     this.roundLock = opts.roundLock || null;
+    this.stateForConversation = opts.stateForConversation || null;
   }
 
   private async restoreConversation(): Promise<void> {
@@ -52,11 +60,24 @@ export class WebDeckLoop {
 
   private recordTurn(turn: Turn): void {
     if (!turn.cid && !turn.url) return;
-    this.state.bindConversation(turn.cid || "", turn.url || "", String(turn.text || "").slice(0, 80));
+    const title = String(turn.text || "").slice(0, 80);
+    if (this.targetState !== this.state) {
+      // target 状态只记录该 tab 当前看的会话（用于回状态/恢复视图），不是唯一活跃；会话本体状态在各自 conversation 目录
+      this.targetState.bindConversation(turn.cid || "", turn.url || "", title);
+      this.targetState.touchConversation();
+    }
+    this.state.bindConversation(turn.cid || "", turn.url || "", title);
     this.state.touchConversation();
   }
 
   async handleTurn(turn: Turn): Promise<string | null> {
+    if (this.stateForConversation && (turn.cid || turn.url)) {
+      this.state = this.stateForConversation({
+        cid: turn.cid || "",
+        url: turn.url || "",
+        platform: this.platformKey,
+      });
+    }
     let job;
     try {
       job = parseAgentJob(turn.text, this.config.fence_job);

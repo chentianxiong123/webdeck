@@ -8,6 +8,7 @@ import { WebDeckLoop } from "./loop.ts";
 import type { TaskExecutor } from "./scheduler.ts";
 import { StateStore } from "./state.ts";
 import { KeyedMutex, resolveTargetPages } from "./targets.ts";
+import { conversationStore } from "./conversation_state.ts";
 
 function safeDirName(id: string): string {
   const s = id.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "_");
@@ -109,7 +110,9 @@ export class TabSupervisor {
         state,
         execute: this.execute,
         targetId: item.id,
+        platform,
         roundLock: (fn) => this.locks.run(platform, fn),
+        stateForConversation: (info) => conversationStore(this.config, platform, info),
       });
       const entry: Entry = { id: item.id, page: item.page, chat, state, loop, running: true, rounds: 0, error: "" };
       this.entries.set(item.id, entry);
