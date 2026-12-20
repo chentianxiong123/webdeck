@@ -12,6 +12,7 @@ import { WebDeckLoop } from "./loop.ts";
 import { parseAgentJob, renderAgentJobBlock } from "./protocol.ts";
 import { StateStore } from "./state.ts";
 import { SubagentRunner } from "./subagent.ts";
+import { servePanel } from "./panel_server.ts";
 import { driverNames } from "./drivers/index.ts";
 
 const VERSION = "0.2.0";
@@ -105,6 +106,7 @@ function usage(): void {
   webdeck doctor [--config config.toml]
   webdeck parse <file> [--fence agentjob]
   webdeck run [--config config.toml] [--max-rounds N]
+  webdeck serve [--config config.toml] [--port 8787]
   webdeck --version
 
 可用本地 agent 驱动: openai(直接模型), ${driverNames().join(", ")}`);
@@ -124,6 +126,13 @@ async function main(): Promise<void> {
   let code = 0;
   if (cmd === "doctor") code = cmdDoctor(rest);
   else if (cmd === "parse") code = cmdParse(rest);
+  else if (cmd === "serve") {
+    await servePanel({
+      configPath: argValue(rest, "--config") || "config.toml",
+      port: argValue(rest, "--port") ? Number(argValue(rest, "--port")) : 8787,
+    });
+    return;
+  }
   else if (cmd === "run") code = await (runAsync(
     loadConfig(argValue(rest, "--config") || "config.toml"),
     argValue(rest, "--max-rounds") ? Number(argValue(rest, "--max-rounds")) : null,

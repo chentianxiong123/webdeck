@@ -1,0 +1,32 @@
+:root { color-scheme: light dark; --bg: #0f1115; --card: #171b22; --line: #2a3140; --fg: #e6edf3; --muted: #8b98a9; --pri: #4f8cff; --err: #ff6b6b; --ok: #3ccf91; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 12px; font: 12px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+h1 { font-size: 15px; margin: 0; }
+.sub, .hint { color: var(--muted); font-size: 11px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+.row { display: flex; align-items: center; }
+.between { justify-content: space-between; }
+.gap { gap: 6px; }
+.top { margin-top: 8px; }
+label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 11px; flex: 1; }
+input, select { width: 100%; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: #0b0d11; color: var(--fg); font-size: 12px; }
+input[type="range"] { padding: 0; accent-color: var(--pri); }
+input[type="password"] { letter-spacing: 1px; }
+button { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: #1f2530; color: var(--fg); cursor: pointer; font-size: 12px; }
+button:hover { border-color: var(--pri); }
+button.primary { background: var(--pri); border-color: var(--pri); color: #fff; }
+button.ghost { background: transparent; }
+button.small { padding: 4px 8px; font-size: 11px; }
+.badge { padding: 2px 8px; border-radius: 99px; font-size: 11px; border: 1px solid var(--line); }
+.badge.on { color: var(--ok); border-color: var(--ok); }
+.badge.off { color: var(--muted); }
+.pill { padding: 1px 8px; border-radius: 99px; background: #232a36; color: var(--fg); font-weight: 600; }
+.status-line { margin-top: 8px; color: var(--muted); font-size: 11px; white-space: pre-wrap; }
+.err-line { margin-top: 4px; color: var(--err); font-size: 11px; white-space: pre-wrap; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+details.card summary { cursor: pointer; color: var(--fg); font-weight: 600; }
+.blocks { margin-top: 8px; max-height: 260px; overflow: auto; }
+.block { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 6px; }
+.block-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+.block pre { margin: 0; white-space: pre-wrap; word-break: break-all; font: 11px/1.45 ui-monospace, monospace; color: var(--fg); }

@@ -193,3 +193,39 @@ export function loadConfig(configPath?: string): AppConfig {
     throw new ConfigError(`配置非法: ${e?.message || e}`);
   }
 }
+
+
+function tomlValue(v: unknown): string {
+  if (typeof v === "string") return JSON.stringify(v);
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (Array.isArray(v)) return `[${v.map((x) => tomlValue(x)).join(", ")}]`;
+  if (v && typeof v === "object") {
+    const entries = Object.entries(v as Record<string, unknown>)
+      .map(([k, val]) => `${/^[A-Za-z0-9_-]+$/.test(k) ? k : JSON.stringify(k)} = ${tomlValue(val)}`);
+    return `{ ${entries.join(", ")} }`;
+  }
+  return '""';
+}
+
+export function serializeConfigToml(cfg: AppConfig): string {
+  const lines: string[] = [];
+  lines.push(`workspace = ${tomlValue(cfg.workspace)}`);
+  lines.push(`state_dir = ${tomlValue(cfg.state_dir)}`);
+  lines.push(`fence_job = ${tomlValue(cfg.fence_job)}`);
+  lines.push(`fence_result = ${tomlValue(cfg.fence_result)}`);
+  for (const section of ["browser", "model", "agent", "scheduler"] as const) {
+    lines.push("", `[${section}]`);
+    const obj = cfg[section] as Record<string, unknown>;
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === undefined) continue;
+      lines.push(`${k} = ${tomlValue(v)}`);
+    }
+  }
+  return lines.join("\n") + "\n";
+}
+
+export function saveConfigToml(cfg: AppConfig, configPath: string): void {
+  const abs = path.resolve(configPath);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, serializeConfigToml(cfg), "utf8");
+}

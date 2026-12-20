@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Webdeck 控制台</title>
+  <link rel="stylesheet" href="panel.css" />
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Webdeck 控制台</h1>
+      <div class="sub">1 个 web 大脑 + N 个长命 worker</div>
+    </div>
+    <span id="badge" class="badge off">未连接</span>
+  </header>
+
+  <section class="card">
+    <div class="row between">
+      <label for="daemon">本地服务</label>
+      <button id="reconnect" class="ghost small">刷新</button>
+    </div>
+    <input id="daemon" value="http://127.0.0.1:8787" />
+    <div class="row gap top">
+      <button id="startBtn" class="primary">启动</button>
+      <button id="stopBtn">停止</button>
+    </div>
+    <div id="statusLine" class="status-line">—</div>
+    <div id="errLine" class="err-line"></div>
+  </section>
+
+  <section class="card">
+    <div class="row between">
+      <label>worker 数量 <span class="hint">（长命 SDK 会话数）</span></label>
+      <span id="workerVal" class="pill">3</span>
+    </div>
+    <div class="row gap">
+      <button id="wMinus" class="ghost">−</button>
+      <input id="workers" type="range" min="1" max="12" step="1" value="3" />
+      <button id="wPlus" class="ghost">+</button>
+      <button id="saveWorkers" class="primary small">应用</button>
+    </div>
+    <div class="hint">同一 worker 串行、不同 worker 并行；运行中修改在重启后生效。</div>
+  </section>
+
+  <section class="card">
+    <div class="row between">
+      <label>核心配置</label>
+      <button id="saveCfg" class="primary small">保存配置</button>
+    </div>
+    <div class="grid2">
+      <label>agent.mode
+        <select id="agent_mode">
+          <option value="openai">openai（直连）</option>
+          <option value="pi">pi</option>
+          <option value="claude">claude</option>
+          <option value="codex">codex</option>
+          <option value="opencode">opencode</option>
+          <option value="dsh">dsh</option>
+        </select>
+      </label>
+      <label>agent.model<input id="agent_model" placeholder="可留空默认" /></label>
+      <label>model.base_url<input id="model_base_url" placeholder="http://127.0.0.1:8080/v1" /></label>
+      <label>model.model<input id="model_model" placeholder="本地模型名" /></label>
+      <label>model.api_key<input id="model_api_key" type="password" placeholder="留空不改" /></label>
+      <label>model.timeout_s<input id="model_timeout_s" type="number" min="1" step="1" /></label>
+      <label>scheduler.max_concurrency<input id="sched_max_concurrency" type="number" min="1" step="1" /></label>
+      <label>scheduler.max_rounds<input id="sched_max_rounds" type="number" min="1" step="1" /></label>
+      <label>scheduler.timeout_s<input id="sched_timeout_s" type="number" min="1" step="1" /></label>
+      <label>scheduler.max_retries<input id="sched_max_retries" type="number" min="0" max="3" step="1" /></label>
+    </div>
+  </section>
+
+  <details class="card">
+    <summary>浏览器 / 页面选择器</summary>
+    <div class="grid2 top">
+      <label>browser.cdp_url<input id="browser_cdp_url" /></label>
+      <label>browser.page_url_contains<input id="browser_page_url_contains" /></label>
+      <label>browser.assistant_selector<input id="browser_assistant_selector" /></label>
+      <label>browser.user_message_selector<input id="browser_user_message_selector" /></label>
+      <label>browser.input_selector<input id="browser_input_selector" /></label>
+      <label>browser.send_selector<input id="browser_send_selector" /></label>
+      <label>browser.generating_selector<input id="browser_generating_selector" /></label>
+      <label>browser.code_block_selector<input id="browser_code_block_selector" /></label>
+      <label>browser.platforms_data_path<input id="browser_platforms_data_path" /></label>
+      <label>browser.platform_key<input id="browser_platform_key" /></label>
+    </div>
+  </details>
+
+  <section class="card">
+    <div class="row between">
+      <label>当前页任务块扫描</label>
+      <button id="scanBtn" class="ghost small">扫描当前页</button>
+    </div>
+    <div id="scanInfo" class="hint">点扫描读取当前标签页里的 agentjob / agentresult 块。</div>
+    <div id="blocks" class="blocks"></div>
+  </section>
+
+  <script src="panel.js"></script>
+</body>
+</html>

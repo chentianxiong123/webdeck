@@ -12,6 +12,8 @@ export class WebDeckLoop {
   private config: AppConfig;
   private state: StateStore;
   private execute: TaskExecutor;
+  private stopped = false;
+  private stopResolve: (() => void) | null = null;
 
   constructor(opts: { page: ChatPage; config: AppConfig; state: StateStore; execute: TaskExecutor }) {
     this.page = opts.page;
@@ -50,12 +52,22 @@ export class WebDeckLoop {
     }
   }
 
+  stop(): void {
+    this.stopped = true;
+    this.stopResolve?.();
+  }
+
   async run(maxRounds?: number | null): Promise<number> {
     const limit = maxRounds ?? this.config.scheduler.max_rounds;
     let rounds = 0;
     let lastKey: string | null = null;
-    while (rounds < limit) {
-      const turn = await this.page.waitForTurn(lastKey);
+    while (rounds < limit && !this.stopped) {
+      const stopPromise = new Promise<null>((resolve) => {
+        if (this.stopped) resolve(null);
+        else this.stopResolve = () => resolve(null);
+      });
+      const turn = await Promise.race([this.page.waitForTurn(lastKey), stopPromise]);
+      if (!turn || this.stopped) break;
       lastKey = turn.key;
       if ((await this.handleTurn(turn)) !== null) rounds += 1;
     }
