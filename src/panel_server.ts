@@ -81,15 +81,16 @@ export class PanelServer {
   }
 
   private status(): Record<string, any> {
+    const targets = this.runner?.status() || [];
     return {
       ok: true,
       running: this.running,
       started_at: this.startedAt,
-      last_round: this.lastRound,
+      last_round: targets.reduce((n, t) => n + Number(t.rounds || 0), 0),
       last_error: this.lastError,
       mode: this.cfg.agent.mode,
       agents: ["default", ...Object.keys(this.cfg.agents || {})],
-      targets: this.runner?.status() || [],
+      targets,
       missing_targets: this.runner?.missingTargets() || [],
       cdp_url: this.cfg.browser.cdp_url,
       config_path: this.configPath,

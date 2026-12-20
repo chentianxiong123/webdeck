@@ -31,7 +31,7 @@ function renderStatus(s) {
   badge.textContent = s.running ? "运行中" : "已连接";
   badge.className = "badge " + (s.running ? "on" : "off");
   const targets = Array.isArray(s.targets) && s.targets.length
-    ? s.targets.map((t) => `${t.id}（calls=${t.calls}${t.cid ? "，已续接" : ""}）`).join("\n  ")
+    ? s.targets.map((t) => `${t.id}（calls=${t.calls}${t.cid ? "，已续接" : ""}${t.error ? "，错误: " + t.error : ""}）`).join("\n  ")
     : "（启动后显示多个 web chat 页面）";
   $("statusLine").textContent =
     `模式: ${s.mode} | agents: ${(s.agents || []).join(", ")}\n` +
