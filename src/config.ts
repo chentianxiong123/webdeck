@@ -45,6 +45,7 @@ const ModelCfg = z.object({
 
 const AgentCfg = z.object({
   mode: z.enum(["openai", "pi", "claude", "codex", "opencode", "dsh"]).default("openai"),
+  workers: z.number().int().min(1).default(3),
   sandbox: z.boolean().default(true),
   sandbox_dir: z.string().default(""),
   model: z.string().default(""),
