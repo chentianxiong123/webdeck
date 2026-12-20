@@ -36,7 +36,7 @@
 
 ```bash
 npm install --legacy-peer-deps --ignore-scripts   # Node >=22.6，原生跑 .ts
-npm test                 # node --test tests/*.test.ts（166 个全 mock 测试）
+npm test                 # node --test tests/*.test.ts（169 个全 mock 测试）
 npm run typecheck        # tsc --noEmit
 node src/cli.ts doctor --config config.toml
 node src/cli.ts parse <file>
@@ -63,4 +63,4 @@ node src/cli.ts serve --config config.toml    # 控制台服务（插件用；�
 
 ## 状态
 
-TypeScript 全量重写完成：多 web chat 页面共存（`[[targets]]` 按站点覆盖 browser 选择器 + `TabSupervisor` 自动挂载/卸载）、多下游 agent（`[agents.<name>]`）、会话级状态独立持久化、同平台 FIFO 整轮平台锁、多 agent 并发路由、CDP 真浏览器 + 插件控制台 + 本地 `serve` 服务均已实现；166 个全 mock 测试（含真实 Chrome headless 对 mock 站的端到端）全绿，typecheck 0 错。真机链路验证过商汤 + pi SDK（`agnes/agnes-3.0-flash`）。Python 旧版封存在 tag `v0.1.0-python`；旧 `mybilibili-java` 主线保留在分支 `legacy/mybilibili-java`。
+TypeScript 全量重写完成：多 web chat 页面共存（`[[targets]]` 按站点覆盖 browser 选择器 + `TabSupervisor` 自动挂载/卸载）、多下游 agent（`[agents.<name>]`）、会话级状态独立持久化、同平台 FIFO 整轮平台锁、多 agent 并发路由、CDP 真浏览器 + 插件控制台 + 本地 `serve` 服务均已实现；169 个全 mock 测试（含真实 Chrome headless 对 mock 站的端到端）全绿，typecheck 0 错。真机链路验证过商汤 + pi SDK（`agnes/agnes-3.0-flash`）。Python 旧版封存在 tag `v0.1.0-python`；旧 `mybilibili-java` 主线保留在分支 `legacy/mybilibili-java`。
