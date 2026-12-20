@@ -18,6 +18,7 @@ export class SessionLostError extends WebDeckError {}
 export class CaptchaError extends WebDeckError {}
 export class UploadError extends WebDeckError {}
 export class DriverError extends WebDeckError {}
+export class RateLimitError extends WebDeckError {}
 
 const ERROR_CODE_MAP: Array<[Function, string]> = [
   [LoginExpiredError, "NOT_LOGGED_IN"],
@@ -31,6 +32,7 @@ const ERROR_CODE_MAP: Array<[Function, string]> = [
   [VerificationError, "VERIFICATION_FAILED"],
   [ConfigError, "CONFIG_ERROR"],
   [DriverError, "DRIVER_ERROR"],
+  [RateLimitError, "RATE_LIMIT"],
 ];
 
 export function errorCode(exc: unknown): string {

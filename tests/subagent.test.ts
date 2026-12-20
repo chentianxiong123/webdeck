@@ -1,66 +1,50 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { SubagentError, VerificationError } from "../src/errors.ts";
-import { LocalModelClient, SubagentRunner, parseModelOutput, type ChatClient } from "../src/subagent.ts";
+import { LocalModelClient, SubagentRunner, type WorkerClient } from "../src/subagent.ts";
+import { SubagentError } from "../src/errors.ts";
 import { mkTask, mkTmp } from "./helpers.ts";
 
-class FakeClient implements ChatClient {
-  data: Record<string, any>;
-  constructor(data: Record<string, any>) { this.data = data; }
-  async chat(): Promise<Record<string, any>> { return this.data; }
+class FakeClient implements WorkerClient {
+  calls: Array<{ system: string; user: string }> = [];
+  reply: string;
+  constructor(reply = "结果文本") { this.reply = reply; }
+  async chat(system: string, user: string): Promise<string> {
+    this.calls.push({ system, user });
+    return this.reply;
+  }
 }
 
-test("collect runner verifies quote", async () => {
-  const dir = mkTmp();
-  fs.writeFileSync(path.join(dir, "a.txt"), "hello\nworld\n");
-  const data = { task_id: "t1", status: "found", found: true, quotes: [{ loc: "a.txt:1", text: "world" }], uncertain: false };
-  const runner = new SubagentRunner(new FakeClient(data), dir);
-  const res = await runner.execute(mkTask({ id: "t1", type: "collect", payload: "p" }), {});
-  assert.equal(res.status, "found");
-  assert.equal(res.evidence[0].loc, "a.txt:2");
+test("SubagentRunner 零系统提示词，只发任务/范围，返回原始文本", async () => {
+  const client = new FakeClient("找到位置：a.ts:10");
+  const runner = new SubagentRunner(client, mkTmp());
+  const out = await runner.execute(mkTask({ task: "找出 login", scope: "a.ts" }));
+  assert.equal(out, "找到位置：a.ts:10");
+  assert.equal(client.calls.length, 1);
+  assert.equal(client.calls[0].system, "");
+  assert.match(client.calls[0].user, /任务: 找出 login/);
+  assert.match(client.calls[0].user, /范围: a\.ts/);
 });
 
-test("collect bad quote raises", async () => {
-  const dir = mkTmp();
-  fs.writeFileSync(path.join(dir, "a.txt"), "hello\n");
-  const data = { task_id: "t1", status: "found", found: true, quotes: [{ loc: "a.txt:1", text: "NOT THERE" }], uncertain: false };
-  const runner = new SubagentRunner(new FakeClient(data), dir);
-  await assert.rejects(() => runner.execute(mkTask({ id: "t1", type: "collect" }), {}), VerificationError);
+test("空结果明确抛 SubagentError", async () => {
+  const runner = new SubagentRunner(new FakeClient("   "), mkTmp());
+  await assert.rejects(() => runner.execute(mkTask()), SubagentError);
 });
 
-test("collect extra field rejected", async () => {
-  const dir = mkTmp();
-  const data = { task_id: "t1", status: "not_found", found: false, quotes: [], uncertain: false, advice: "do x" };
-  const runner = new SubagentRunner(new FakeClient(data), dir);
-  await assert.rejects(() => runner.execute(mkTask({ id: "t1", type: "collect" }), {}), SubagentError);
+test("无 scope 时只发任务行", async () => {
+  const client = new FakeClient("ok");
+  const runner = new SubagentRunner(client, mkTmp());
+  await runner.execute(mkTask({ task: "仅任务", scope: "" }));
+  assert.equal(client.calls[0].user, "任务: 仅任务");
 });
 
-test("rewrite runner", async () => {
-  const dir = mkTmp();
-  fs.writeFileSync(path.join(dir, "a.txt"), "hi\n");
-  const diff = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-hi\n+bye\n";
-  const data = { task_id: "t2", status: "ok", applied: true, diff, unchanged_reason: "" };
-  const runner = new SubagentRunner(new FakeClient(data), dir);
-  const res = await runner.execute(mkTask({ id: "t2", type: "rewrite" }), {});
-  assert.equal(res.status, "ok");
-  assert.equal(res.summary, "applied");
-  assert.deepEqual(res.artifacts, ["a.txt"]);
-});
-
-test("local model client parses self-defined line output", async () => {
-  const content = "```\nbegin subagent output t1\ntype = collect\nstatus = not_found\nfound = false\nuncertain = false\nend subagent output\n```";
-  const origFetch = globalThis.fetch;
-  globalThis.fetch = (async () =>
-    new Response('{"choices":[{"message":{"content":' + JSON.stringify(content) + '}}]}', { status: 200 })) as any;
+test("LocalModelClient 解析 OpenAI 兼容响应文本", async () => {
+  const orig = globalThis.fetch;
+  globalThis.fetch = (async () => new Response('{"choices":[{"message":{"content":"你好"}}]}', { status: 200 })) as any;
   try {
-    const client = new LocalModelClient({ base_url: "http://local/v1", model: "m", api_key: "", timeout_s: 10, temperature: 0 });
-    const data = await client.chat("s", "u");
-    assert.equal(data.task_id, "t1");
-    assert.equal(data.status, "not_found");
+    const c = new LocalModelClient({ base_url: "http://local/v1", model: "m", api_key: "", timeout_s: 5, temperature: 0 });
+    assert.equal(await c.chat("", "u"), "你好");
+    await c.close();
   } finally {
-    globalThis.fetch = origFetch;
+    globalThis.fetch = orig;
   }
-  assert.throws(() => parseModelOutput('{"a":1}'), /禁止 JSON/);
 });

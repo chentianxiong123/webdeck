@@ -67,9 +67,12 @@ export class SubagentRunner {
     this.workspace = workspace;
   }
 
+  buildUserPrompt(task: { task: string; scope: string }): string {
+    return task.scope ? `任务: ${task.task}\n范围: ${task.scope}` : `任务: ${task.task}`;
+  }
+
   async execute(task: { task: string; scope: string }): Promise<string> {
-    const prompt = task.scope ? `任务: ${task.task}\n范围: ${task.scope}` : `任务: ${task.task}`;
-    const text = await this.client.chat("", prompt);
+    const text = await this.client.chat("", this.buildUserPrompt(task));
     const out = String(text ?? "").trim();
     if (!out) throw new SubagentError("子代理没有返回结果");
     return out;

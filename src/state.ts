@@ -12,6 +12,7 @@ export class StateStore {
   private claimsPath: string;
   private auditPath: string;
   private conversationPath: string;
+  private dailyPath: string;
   private claims: Record<string, Record<string, unknown>>;
   private now: () => number;
 
@@ -19,6 +20,7 @@ export class StateStore {
     this.claimsPath = path.join(stateDir, "claims.json");
     this.auditPath = path.join(stateDir, "audit.jsonl");
     this.conversationPath = path.join(stateDir, "conversation.json");
+    this.dailyPath = path.join(stateDir, "daily.json");
     this.now = opts.now ?? (() => Date.now() / 1000);
     this.claims = this.loadClaims();
   }
@@ -90,6 +92,39 @@ export class StateStore {
     const next = { ...prev, calls: Number(prev.calls || 0) + 1, updated_at: this.now() };
     this.saveConversation(next);
     return next;
+  }
+
+  private todayKey(): string {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  getDailyRounds(): number {
+    try {
+      const data = JSON.parse(fs.readFileSync(this.dailyPath, "utf8"));
+      return Number(data?.[this.todayKey()] || 0);
+    } catch {
+      return 0;
+    }
+  }
+
+  addDailyRound(): number {
+    let data: Record<string, any> = {};
+    try {
+      data = JSON.parse(fs.readFileSync(this.dailyPath, "utf8")) || {};
+    } catch {
+      data = {};
+    }
+    const day = this.todayKey();
+    data[day] = Number(data[day] || 0) + 1;
+    fs.mkdirSync(path.dirname(this.dailyPath), { recursive: true });
+    const tmp = `${this.dailyPath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
+    fs.renameSync(tmp, this.dailyPath);
+    return data[day];
   }
 
   private saveConversation(data: Record<string, any>): void {

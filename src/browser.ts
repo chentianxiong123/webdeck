@@ -1,28 +1,8 @@
-/** CDP 真浏览器连接（移植自 AIweb2mcp core/browser.py 的 CDP 分支 + STEALTH）。 */
+/** CDP 真浏览器连接（移植自 AIweb2mcp core/browser.py；真 Chrome 不注入 stealth 改写指纹）。 */
 
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import type { BrowserConfig } from "./config.ts";
 import { BrowserError } from "./errors.ts";
-
-export function stealth(): void {
-  const nav: any = navigator;
-  Object.defineProperty(nav, "webdriver", { get: () => undefined });
-  const _chrome = {
-    runtime: {},
-    loadTimes: () => ({ startE: 0, startL: 0, endE: 0, onloadT: 0, pageT: 0,
-      firstPaint: 0, firstContentfulPaint: 0, firstMeaningfulPaint: 0 }),
-    csi: () => ({}),
-  };
-  Object.defineProperty(window, "chrome", { get: () => _chrome });
-  const names = ["PDF Viewer", "Chrome PDF Viewer", "Chromium PDF Viewer",
-    "Microsoft Edge PDF Viewer", "WebKit built-in PDF"];
-  const arr: any = names.map((n) => ({ name: n, filename: n, description: n, length: 1,
-    item: () => null, namedItem: () => null }));
-  arr.item = (i: number) => arr[i] || null;
-  arr.namedItem = (n: string) => arr.find((p: any) => p.name === n) || null;
-  Object.defineProperty(nav, "plugins", { get: () => arr });
-  Object.defineProperty(nav, "languages", { get: () => ["zh-CN", "zh"] });
-}
 
 export class CdpSession {
   browser: Browser;
@@ -64,7 +44,6 @@ export class CdpSession {
       );
     }
     const context = page.context();
-    await context.addInitScript(stealth);
     return new CdpSession(browser, context, page);
   }
 

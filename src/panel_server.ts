@@ -1,5 +1,6 @@
 /** 浏览器插件控制面板的本地 HTTP 服务：状态/配置读写 + 启动/停止 web 循环。 */
 
+import crypto from "node:crypto";
 import http from "node:http";
 import process from "node:process";
 import { CdpSession } from "./browser.ts";
@@ -14,6 +15,7 @@ export interface PanelServerOptions {
   configPath: string;
   host?: string;
   port?: number;
+  token?: string;
 }
 
 function publicConfig(cfg: AppConfig): Record<string, any> {
@@ -44,6 +46,7 @@ export class PanelServer {
   private configPath: string;
   private host: string;
   private port: number;
+  private token: string;
   private server: http.Server | null = null;
   private cfg: AppConfig;
   private running = false;
@@ -58,6 +61,7 @@ export class PanelServer {
     this.configPath = opts.configPath;
     this.host = opts.host || "127.0.0.1";
     this.port = opts.port ?? 8787;
+    this.token = opts.token || process.env.WEBDECK_PANEL_TOKEN || crypto.randomBytes(16).toString("hex");
     this.cfg = loadConfig(opts.configPath);
   }
 
@@ -75,6 +79,10 @@ export class PanelServer {
     };
   }
 
+  getToken(): string {
+    return this.token;
+  }
+
   private async startLoop(): Promise<void> {
     if (this.running) throw new Error("已经在运行");
     this.cfg = loadConfig(this.configPath);
@@ -83,16 +91,26 @@ export class PanelServer {
     const state = new StateStore(this.cfg.state_dir);
     const client = makeClient(this.cfg);
     this.client = client;
-    const cdp = await CdpSession.open(this.cfg.browser);
-    this.cdp = cdp;
-    const page = new PlaywrightChatPage(cdp.page, this.cfg.browser);
-    const runner = new SubagentRunner(client, this.cfg.workspace);
-    const loop = new WebDeckLoop({
-      page,
-      config: this.cfg,
-      state,
-      execute: (task) => runner.execute(task),
-    });
+    let cdp: CdpSession | null = null;
+    let loop: WebDeckLoop;
+    try {
+      cdp = await CdpSession.open(this.cfg.browser);
+      this.cdp = cdp;
+      const page = new PlaywrightChatPage(cdp.page, this.cfg.browser);
+      const runner = new SubagentRunner(client, this.cfg.workspace);
+      loop = new WebDeckLoop({
+        page,
+        config: this.cfg,
+        state,
+        execute: (task) => runner.execute(task),
+      });
+    } catch (e) {
+      await Promise.resolve(client.close?.()).catch(() => undefined);
+      await cdp?.close().catch(() => undefined);
+      this.client = null;
+      this.cdp = null;
+      throw e;
+    }
     this.loop = loop;
     this.running = true;
     this.startedAt = new Date().toISOString();
@@ -127,16 +145,24 @@ export class PanelServer {
 
   private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
-    const send = (status: number, data: unknown) => {
+    const origin = String(req.headers.origin || "");
+    const allowedOrigin = origin.startsWith("chrome-extension://") ? origin : "";
+    const send = (status: number, data: unknown, extraHeaders: Record<string, string> = {}) => {
       res.writeHead(status, {
         "Content-Type": "application/json; charset=utf-8",
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Headers": "Content-Type",
+        ...(allowedOrigin ? { "Access-Control-Allow-Origin": allowedOrigin, "Vary": "Origin" } : {}),
+        "Access-Control-Allow-Headers": "Content-Type, X-Webdeck-Token, Authorization",
         "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+        ...extraHeaders,
       });
       res.end(JSON.stringify(data));
     };
+    if (origin && !allowedOrigin) return send(403, { ok: false, error: "Origin 不允许（仅 chrome-extension://）" });
     if (req.method === "OPTIONS") return send(204, {});
+    const provided = String(req.headers["x-webdeck-token"] || "").replace(/^Bearer\s+/i, "") || String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    if (url.pathname.startsWith("/api/") && provided !== this.token) {
+      return send(401, { ok: false, error: "缺少或错误的 X-Webdeck-Token" });
+    }
     try {
       if (req.method === "GET" && url.pathname === "/api/status") return send(200, this.status());
       if (req.method === "GET" && url.pathname === "/api/config") {
@@ -205,6 +231,7 @@ export async function servePanel(opts: PanelServerOptions): Promise<void> {
   const srv = new PanelServer(opts);
   const { host, port } = await srv.listen();
   console.log(`webdeck 控制台服务已启动: http://${host}:${port}  (配置: ${opts.configPath})`);
+  console.log(`token: ${srv.getToken()}`);
   const shutdown = () => {
     void srv.close().finally(() => process.exit(0));
   };

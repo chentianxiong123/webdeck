@@ -81,6 +81,9 @@ const SchedulerCfg = z.object({
   max_rounds: z.number().int().min(1).default(2),
   timeout_s: z.number().positive().default(60),
   max_retries: z.number().int().min(0).max(3).default(1),
+  cooldown_min_s: z.number().min(0).default(8),
+  cooldown_max_s: z.number().min(0).default(20),
+  max_rounds_per_day: z.number().int().min(1).default(40),
 }).strict();
 
 export type BrowserConfig = z.infer<typeof BrowserCfg>;

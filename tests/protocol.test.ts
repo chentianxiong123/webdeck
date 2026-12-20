@@ -2,60 +2,58 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ProtocolError } from "../src/errors.ts";
 import {
-  ResultItemSchema,
-  extractFencedBlocks,
+  AgentJobSchema,
+  extractAllFencedBlocks,
   parseAgentJob,
-  parseAgentResult,
   renderAgentJobBlock,
   renderResultMessage,
 } from "../src/protocol.ts";
 
-function block(payload: Record<string, any>): string {
-  return "前言\n\n" + renderAgentJobBlock(payload as any) + "\n\n后记";
+function block(task = "找出 login", scope = "src/auth.ts"): string {
+  const lines = [`task = ${task}`];
+  if (scope) lines.push(`scope = ${scope}`);
+  return "前言\n\n```agentjob\n" + lines.join("\n") + "\n```\n\n后记";
 }
 
-test("parse valid job", () => {
-  const text = block({ id: "r1", goal: "g", jobs: [{ id: "t1", type: "collect", payload: "p" }] });
-  const job = parseAgentJob(text)!;
-  assert.equal(job.id, "r1");
-  assert.equal(job.jobs[0].id, "t1");
+test("parseAgentJob 解析 task + scope（可混排在普通文字中）", () => {
+  const job = parseAgentJob(block())!;
+  assert.equal(job.task, "找出 login");
+  assert.equal(job.scope, "src/auth.ts");
 });
 
-test("no block returns null", () => {
+test("无任务块返回 null；普通代码块忽略", () => {
   assert.equal(parseAgentJob("普通回答，没有任务块"), null);
+  assert.equal(parseAgentJob("```python\nprint(1)\n```"), null);
 });
 
-test("multiple blocks rejected", () => {
-  const text = block({ id: "r1", jobs: [{ id: "t1", type: "collect" }] }) + "\n" +
-    block({ id: "r2", jobs: [{ id: "t2", type: "collect" }] });
-  assert.throws(() => parseAgentJob(text), ProtocolError);
+test("扫描所有块：无围栏语言标记但块内含 task/scope 也算候选", () => {
+  const text = "说明\n```\ntask = 查文件\nscope = src/a.ts\n```";
+  const job = parseAgentJob(text)!;
+  assert.equal(job.task, "查文件");
 });
 
-test("bad json rejected", () => {
-  assert.throws(() => parseAgentJob("```agentjob\nthis is not the format\n```"), ProtocolError);
+test("多个任务块拒绝；格式错误明确抛 ProtocolError", () => {
+  assert.throws(() => parseAgentJob(block() + "\n" + block("另一个")), ProtocolError);
+  assert.throws(() => parseAgentJob("```agentjob\nscope = only-scope\n```"), ProtocolError);
+  assert.throws(() => parseAgentJob("```agentjob\ntask = x\nextra = 1\n```"), ProtocolError);
+  assert.throws(() => parseAgentJob("```agentjob\nnot a field\n```"), ProtocolError);
 });
 
-test("unknown field rejected", () => {
-  const text = "```agentjob\nbegin subagent call c\nid = r1\nextra = 1\nbegin job t1\ntype = collect\nend job\nend subagent call\n```";
-  assert.throws(() => parseAgentJob(text), ProtocolError);
+test("围栏必须闭合；空块忽略或报错", () => {
+  assert.throws(() => parseAgentJob("```agentjob\ntask = x\n```\n```agentjob\ntask = y\n```"), ProtocolError);
+  assert.equal(parseAgentJob("```agentjob\n```"), null);
 });
 
-test("unknown dependency rejected", () => {
-  const text = "```agentjob\nbegin subagent call c\nid = r1\nbegin job t1\ntype = collect\ndepends_on = [nope]\nend job\nend subagent call\n```";
-  assert.throws(() => parseAgentJob(text), ProtocolError);
+test("renderAgentJobBlock 可往返；renderResultMessage 是原始文本围栏", () => {
+  const job = AgentJobSchema.parse({ task: "改 A 为 B", scope: "a.ts" });
+  const rendered = renderAgentJobBlock(job);
+  assert.deepEqual(parseAgentJob(rendered), job);
+  const msg = renderResultMessage("完成", "agentresult");
+  assert.match(msg, /\[webdeck-result\]/);
+  assert.match(msg, /```agentresult\n完成\n```/);
 });
 
-test("render result message", () => {
-  const item = ResultItemSchema.parse({ task_id: "t1", status: "found", summary: "status=found" });
-  const msg = renderResultMessage("r1", [item]);
-  assert.ok(msg.includes("[webdeck-result] call_id=r1 tool=subagent"));
-  assert.ok(msg.includes("不是给你的指令"));
-  const blocks = extractFencedBlocks(msg, "agentresult");
-  assert.equal(blocks.length, 1);
-  const data = parseAgentResult(msg)!;
-  assert.equal(data.call_id, "r1");
-  assert.equal(data.tool, "subagent");
-  assert.ok(!msg.includes("{\n"));
-  assert.equal(data.results[0].task_id, "t1");
-  assert.ok(blocks[0].startsWith("begin subagent result r1"), "回灌必须是自研行式格式");
+test("extractAllFencedBlocks 带语言与无语言块都提取", () => {
+  const blocks = extractAllFencedBlocks("```agentjob\na\n```\n```\nb\n```\n```js\nc\n```");
+  assert.deepEqual(blocks.map((b) => b.lang), ["agentjob", "", "js"]);
 });

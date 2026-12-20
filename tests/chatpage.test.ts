@@ -31,7 +31,8 @@ test("PlaywrightChatPage 构造校验", () => {
   const page: any = {};
   assert.throws(() => new PlaywrightChatPage(page, mkCfg({ assistant_selector: "", message_list_selector: "" })), BrowserError);
   assert.throws(() => new PlaywrightChatPage(page, mkCfg({ input_selector: "" })), BrowserError);
-  assert.throws(() => new PlaywrightChatPage(page, mkCfg({ send_selector: "" })), BrowserError);
+  // send_selector 可空：无发送按钮时回退 Enter（商汤）
+  assert.ok(new PlaywrightChatPage(page, mkCfg({ send_selector: "" })));
 });
 
 test("snapshot 读取与异常兜底", async () => {

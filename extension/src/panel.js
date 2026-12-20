@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const DAEMON_KEY = "webdeck_daemon";
+const TOKEN_KEY = "webdeck_token";
 let currentCfg = null;
 
 function daemon() {
@@ -10,10 +11,14 @@ function setErr(msg) {
   $("errLine").textContent = msg || "";
 }
 
+function token() {
+  return ($("panelToken").value || "").trim();
+}
+
 async function api(path, opts = {}) {
   const res = await fetch(daemon() + path, {
     method: opts.method || "GET",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Webdeck-Token": token() },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
@@ -157,10 +162,16 @@ async function scanActiveTab() {
 }
 
 async function init() {
-  const stored = await chrome.storage.local.get(DAEMON_KEY);
+  const stored = await chrome.storage.local.get([DAEMON_KEY, TOKEN_KEY]);
   if (stored[DAEMON_KEY]) $("daemon").value = stored[DAEMON_KEY];
+  if (stored[TOKEN_KEY]) $("panelToken").value = stored[TOKEN_KEY];
   $("daemon").addEventListener("change", async () => {
     await chrome.storage.local.set({ [DAEMON_KEY]: daemon() });
+    await refresh();
+    await loadConfig();
+  });
+  $("panelToken").addEventListener("change", async () => {
+    await chrome.storage.local.set({ [TOKEN_KEY]: token() });
     await refresh();
     await loadConfig();
   });

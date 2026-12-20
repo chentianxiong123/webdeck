@@ -4,53 +4,46 @@ import fs from "node:fs";
 import path from "node:path";
 import { WebDeckLoop } from "../src/loop.ts";
 import type { ChatPage, Turn } from "../src/chatpage.ts";
-import { defaultConfig } from "../src/config.ts";
 import { StateStore } from "../src/state.ts";
-import { item, mkTmp } from "./helpers.ts";
-import { renderAgentJobBlock } from "../src/protocol.ts";
+import { ProtocolError, RateLimitError, SessionLostError } from "../src/errors.ts";
+import { cfgFor, mkTmp } from "./helpers.ts";
 
 class FakePage implements ChatPage {
   turns: Turn[];
   submitted: string[] = [];
   constructor(turns: Turn[] = []) { this.turns = turns; }
-  async waitForTurn(): Promise<Turn> {
+  async waitForTurn(_after?: string | null): Promise<Turn> {
     if (!this.turns.length) throw new Error("no more turns");
     return this.turns.shift()!;
   }
   async submit(text: string): Promise<void> { this.submitted.push(text); }
 }
 
-function jobTurn(block: Record<string, any>, prefix = "我想让你查一下"): Turn {
-  const content = `好的，${prefix}\n\n${renderAgentJobBlock(block as any)}\n\n后记`;
-  return { key: "assistant:1:abc", text: content };
+function turnWithBlock(task = "查文件", scope = "src/a.ts", key = "assistant:1:aaa"): Turn {
+  return {
+    key,
+    text: `我先说一句\n\n\`\`\`agentjob\ntask = ${task}\nscope = ${scope}\n\`\`\`\n\n`,
+    cid: "cid-1",
+  };
 }
 
-function testConfig(dir: string) {
-  const cfg = defaultConfig();
-  cfg.workspace = dir;
-  cfg.state_dir = path.join(dir, "state");
-  cfg.scheduler = { max_concurrency: 1, max_rounds: 2, timeout_s: 1, max_retries: 0 };
-  return cfg;
-}
-
-test("handle turn and dedupe", async () => {
+test("handleTurn 扫描任务块 → 执行 → 回灌文本 → 去重", async () => {
   const dir = mkTmp();
   const page = new FakePage();
-  const cfg = testConfig(dir);
+  const cfg = cfgFor(dir);
   const state = new StateStore(cfg.state_dir);
-  const calls: string[] = [];
+  const seen: any[] = [];
   const loop = new WebDeckLoop({
     page, config: cfg, state,
-    execute: async (task) => {
-      calls.push(task.id);
-      return item(task.id, "found", { summary: "status=found" });
-    },
+    execute: async (task) => { seen.push(task); return `结果:${task.task}`; },
   });
-  const turn = jobTurn({ id: "r1", jobs: [{ id: "t1", type: "collect", payload: "p" }] });
+  const turn = turnWithBlock();
   const first = await loop.handleTurn(turn);
-  assert.ok(first && first.includes("[webdeck-result] call_id=r1 tool=subagent"));
+  assert.ok(first && first.includes("[webdeck-result]"));
+  assert.ok(first && first.includes("```agentresult\n结果:查文件\n```"));
   assert.equal(page.submitted.length, 1);
-  assert.deepEqual(calls, ["t1"]);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].scope, "src/a.ts");
   const second = await loop.handleTurn(turn);
   assert.equal(second, null);
   assert.equal(page.submitted.length, 1);
@@ -59,42 +52,52 @@ test("handle turn and dedupe", async () => {
   assert.ok(audit.includes('"event":"job_done"'));
 });
 
-test("handle turn no block", async () => {
+test("普通聊天不触发；格式错发一次提醒", async () => {
   const dir = mkTmp();
   const page = new FakePage();
-  const cfg = testConfig(dir);
+  const cfg = cfgFor(dir);
   const state = new StateStore(cfg.state_dir);
-  const loop = new WebDeckLoop({
-    page, config: cfg, state,
-    execute: async () => { throw new Error("不应执行"); },
-  });
-  assert.equal(await loop.handleTurn({ key: "k", text: "普通回答" }), null);
-  assert.deepEqual(page.submitted, []);
-});
+  const loop = new WebDeckLoop({ page, config: cfg, state, execute: async () => "ok" });
+  const plain = await loop.handleTurn({ key: "k1", text: "普通聊天" });
+  assert.equal(plain, null);
+  assert.equal(page.submitted.length, 0);
 
-test("handle turn bad block logged", async () => {
-  const dir = mkTmp();
-  const page = new FakePage();
-  const cfg = testConfig(dir);
-  const state = new StateStore(cfg.state_dir);
-  const loop = new WebDeckLoop({
-    page, config: cfg, state,
-    execute: async () => { throw new Error("不应执行"); },
-  });
-  assert.equal(await loop.handleTurn({ key: "k", text: "```agentjob\nbad block\n```" }), null);
-  const audit = fs.readFileSync(path.join(cfg.state_dir, "audit.jsonl"), "utf8");
-  assert.ok(audit.includes('"event":"protocol_error"'));
-});
-
-test("run one round", async () => {
-  const dir = mkTmp();
-  const page = new FakePage([jobTurn({ id: "r1", jobs: [{ id: "t1", type: "collect" }] })]);
-  const cfg = testConfig(dir);
-  const state = new StateStore(cfg.state_dir);
-  const loop = new WebDeckLoop({
-    page, config: cfg, state,
-    execute: async (task) => item(task.id, "found"),
-  });
-  assert.equal(await loop.run(1), 1);
+  const bad = await loop.handleTurn({ key: "k2", text: "```agentjob\ntask = x\nextra = 1\n```" });
+  assert.equal(bad, null);
   assert.equal(page.submitted.length, 1);
+  assert.match(page.submitted[0], /格式不对/);
+  assert.match(page.submitted[0], /```agentjob/);
+  // 同一轮不重复提醒
+  await loop.handleTurn({ key: "k2", text: "```agentjob\ntask = x\nextra = 1\n```" });
+  assert.equal(page.submitted.length, 1);
+});
+
+test("格式错提醒达到上限后明确抛错停止", async () => {
+  const dir = mkTmp();
+  const page = new FakePage();
+  const cfg = cfgFor(dir);
+  const state = new StateStore(cfg.state_dir);
+  const loop = new WebDeckLoop({ page, config: cfg, state, execute: async () => "ok" });
+  for (let i = 0; i < 3; i += 1) {
+    await loop.handleTurn({ key: `bad${i}`, text: "```agentjob\ntask = x\nextra = 1\n```" });
+  }
+  await assert.rejects(
+    () => loop.handleTurn({ key: "bad3", text: "```agentjob\ntask = x\nextra = 1\n```" }),
+    ProtocolError,
+  );
+  assert.equal(page.submitted.length, 3);
+});
+
+test("每日轮次上限明确抛 RateLimitError", async () => {
+  const dir = mkTmp();
+  const page = new FakePage();
+  const cfg = cfgFor(dir);
+  cfg.scheduler.max_rounds_per_day = 1;
+  const state = new StateStore(cfg.state_dir);
+  const loop = new WebDeckLoop({ page, config: cfg, state, execute: async () => "ok" });
+  await loop.handleTurn(turnWithBlock("a", "x", "k1"));
+  await assert.rejects(
+    () => loop.handleTurn(turnWithBlock("b", "y", "k2")),
+    RateLimitError,
+  );
 });

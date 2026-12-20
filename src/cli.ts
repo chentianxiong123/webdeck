@@ -130,6 +130,7 @@ async function main(): Promise<void> {
     await servePanel({
       configPath: argValue(rest, "--config") || "config.toml",
       port: argValue(rest, "--port") ? Number(argValue(rest, "--port")) : 8787,
+      token: argValue(rest, "--token"),
     });
     return;
   }

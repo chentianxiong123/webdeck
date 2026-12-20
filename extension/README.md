@@ -4,6 +4,7 @@
 ```bash
 node src/cli.ts serve --config config.toml --port 8787
 ```
+启动日志会打印 `token: ...`；在插件面板的“控制台 token”里填入同一个 token（header: `X-Webdeck-Token`）。API 只允许 `chrome-extension://` Origin，其他网页 Origin 返回 403。
 （后台：`setsid nohup node src/cli.ts serve --config config.toml > state/panel.log 2>&1 < /dev/null & disown`）
 
 ## 加载插件

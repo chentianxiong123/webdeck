@@ -2,10 +2,11 @@
 
 import type { ChatPage, Turn } from "./chatpage.ts";
 import type { AppConfig } from "./config.ts";
-import { ProtocolError, SessionLostError } from "./errors.ts";
+import { ProtocolError, RateLimitError, SessionLostError } from "./errors.ts";
 import { parseAgentJob, renderResultMessage } from "./protocol.ts";
 import { runTask, type TaskExecutor } from "./scheduler.ts";
 import { StateStore, blockKey } from "./state.ts";
+import { sleep } from "./waiting.ts";
 
 export class WebDeckLoop {
   private page: ChatPage;
@@ -16,6 +17,7 @@ export class WebDeckLoop {
   private stopResolve: (() => void) | null = null;
   private restored = false;
   private reminded = new Set<string>();
+  private formatReminderCount = 0;
 
   constructor(opts: { page: ChatPage; config: AppConfig; state: StateStore; execute: TaskExecutor }) {
     this.page = opts.page;
@@ -50,12 +52,18 @@ export class WebDeckLoop {
     } catch (e: any) {
       if (e instanceof ProtocolError) {
         this.state.audit("protocol_error", { turn_key: turn.key, error: e.message });
+        const MAX_FORMAT_REMINDERS = 3;
         if (!this.reminded.has(turn.key)) {
+          if (this.formatReminderCount >= MAX_FORMAT_REMINDERS) {
+            this.state.audit("format_reminder_limit", { turn_key: turn.key, count: this.formatReminderCount });
+            throw new ProtocolError(`格式错误提醒已达上限（${MAX_FORMAT_REMINDERS} 次），停止自动提醒；请人工检查网页输出`);
+          }
           this.reminded.add(turn.key);
+          this.formatReminderCount += 1;
           const reminder = "上一条任务块格式不对：" + e.message +
             "。请只重新输出一个正确任务块：第一行 ```agentjob，最后一行 ```，块内只写 task = ... 和 scope = ... 两行，不要 JSON、不要解释。";
           await this.page.submit(reminder);
-          this.state.audit("format_reminder_sent", { turn_key: turn.key });
+          this.state.audit("format_reminder_sent", { turn_key: turn.key, count: this.formatReminderCount });
         }
         return null;
       }
@@ -68,11 +76,17 @@ export class WebDeckLoop {
       this.state.audit("duplicate_skipped", { turn_key: turn.key });
       return null;
     }
+    const dailyCount = this.state.getDailyRounds();
+    const dailyLimit = this.config.scheduler.max_rounds_per_day;
+    if (dailyCount >= dailyLimit) {
+      throw new RateLimitError(`今日已执行 ${dailyCount} 轮，达到上限 ${dailyLimit}；请明天再试或人工调整 max_rounds_per_day`);
+    }
     this.state.audit("job_claimed", { key });
     try {
       const result = await runTask(job, { execute: this.execute, config: this.config.scheduler });
       const message = renderResultMessage(result, this.config.fence_result);
       await this.page.submit(message);
+      this.state.addDailyRound();
       this.state.audit("job_done", { key });
       return message;
     } catch (e: any) {
@@ -102,7 +116,15 @@ export class WebDeckLoop {
       const turn = await Promise.race([this.page.waitForTurn(lastKey), stopPromise]);
       if (!turn || this.stopped) break;
       lastKey = turn.key;
-      if ((await this.handleTurn(turn)) !== null) rounds += 1;
+      if ((await this.handleTurn(turn)) !== null) {
+        rounds += 1;
+        const lo = Math.min(this.config.scheduler.cooldown_min_s, this.config.scheduler.cooldown_max_s);
+        const hi = Math.max(this.config.scheduler.cooldown_min_s, this.config.scheduler.cooldown_max_s);
+        if (hi > 0) {
+          const waitMs = Math.round((lo + Math.random() * (hi - lo)) * 1000);
+          if (waitMs > 0) await sleep(waitMs);
+        }
+      }
     }
     return rounds;
   }

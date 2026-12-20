@@ -24,11 +24,11 @@ test("cli --version / --help", () => {
 test("cli parse 成功与失败", () => {
   const dir = mkTmp();
   const good = path.join(dir, "good.txt");
-  fs.writeFileSync(good, renderAgentJobBlock({ id: "r1", jobs: [{ id: "t1", type: "collect" }] } as any));
+  fs.writeFileSync(good, renderAgentJobBlock({ task: "查 login", scope: "src/auth.ts" }));
   const ok = run(["parse", good]);
   assert.equal(ok.status, 0);
-  assert.ok(ok.stdout.includes("begin subagent call r1"));
-  assert.ok(ok.stdout.includes("id = \"r1\""));
+  assert.ok(ok.stdout.includes("task = \"查 login\""));
+  assert.ok(ok.stdout.includes("scope = \"src/auth.ts\""));
   assert.ok(!ok.stdout.trim().startsWith("{"));
   const bad = path.join(dir, "bad.txt");
   fs.writeFileSync(bad, "no block");

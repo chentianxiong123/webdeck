@@ -13,7 +13,9 @@ test("defaultConfig 关键默认值", () => {
   assert.equal(c.browser.typing_max_len, 15);
   assert.equal(c.agent.mode, "openai");
   assert.equal(c.agent.sandbox, true);
-  assert.equal(c.scheduler.max_concurrency, 2);
+  assert.equal(c.scheduler.max_rounds_per_day, 40);
+  assert.equal(c.scheduler.cooldown_min_s, 8);
+  assert.equal(c.scheduler.cooldown_max_s, 20);
   assert.equal(c.scheduler.max_retries, 1);
   assert.equal(c.fence_job, "agentjob");
 });
@@ -29,16 +31,21 @@ test("loadConfig 相对路径解析 + 自定义段", () => {
     'model = "m1"',
     "sandbox = false",
     "[scheduler]",
-    "max_concurrency = 4",
+    "max_rounds = 4",
     "max_retries = 0",
+    "cooldown_min_s = 1",
+    "cooldown_max_s = 2",
+    "max_rounds_per_day = 15",
   ].join("\n"));
   const cfg = loadConfig(abs);
   assert.equal(cfg.workspace, path.join(dir, "work"));
   assert.equal(cfg.state_dir, path.join(dir, "st"));
   assert.equal(cfg.agent.mode, "pi");
   assert.equal(cfg.agent.sandbox, false);
-  assert.equal(cfg.scheduler.max_concurrency, 4);
+  assert.equal(cfg.scheduler.max_rounds, 4);
   assert.equal(cfg.scheduler.max_retries, 0);
+  assert.equal(cfg.scheduler.cooldown_min_s, 1);
+  assert.equal(cfg.scheduler.max_rounds_per_day, 15);
 });
 
 test("loadConfig 报错路径", () => {
@@ -57,7 +64,7 @@ test("loadConfig 报错路径", () => {
   fs.writeFileSync(keyNoPath, '[browser]\nplatform_key = "deepseek"\n');
   assert.throws(() => loadConfig(keyNoPath), ConfigError);
   const badNum = path.join(dir, "badnum.toml");
-  fs.writeFileSync(badNum, "[scheduler]\nmax_concurrency = 0\n");
+  fs.writeFileSync(badNum, "[scheduler]\nmax_rounds = 0\n");
   assert.throws(() => loadConfig(badNum), ConfigError);
 });
 

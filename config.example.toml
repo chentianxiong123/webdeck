@@ -93,3 +93,8 @@ opencode_config = {}
 max_rounds = 2
 timeout_s = 60.0
 max_retries = 1
+# 轮次间随机冷却（防机械节奏）
+cooldown_min_s = 8.0
+cooldown_max_s = 20.0
+# 每日本地任务轮次上限（超过明确报错停止）
+max_rounds_per_day = 40
