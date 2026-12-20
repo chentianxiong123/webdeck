@@ -37,6 +37,7 @@ function renderStatus(s) {
     `模式: ${s.mode} | agents: ${(s.agents || []).join(", ")}\n` +
     `CDP: ${s.cdp_url}\n` +
     `web chat 目标:\n  ${targets}\n` +
+    (Array.isArray(s.missing_targets) && s.missing_targets.length ? `未打开: ${s.missing_targets.join(", ")}\n` : "") +
     `最近轮次: ${s.last_round}${s.started_at ? " | 启动: " + s.started_at : ""}`;
   $("errLine").textContent = s.last_error || "";
 }

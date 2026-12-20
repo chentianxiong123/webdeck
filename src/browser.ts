@@ -3,6 +3,7 @@
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import type { BrowserConfig } from "./config.ts";
 import { BrowserError } from "./errors.ts";
+import { makeTargetId, resolveTargetPages } from "./targets.ts";
 
 export class CdpSession {
   browser: Browser;
@@ -56,24 +57,10 @@ export class CdpSession {
 export interface CdpPages {
   browser: Browser;
   pages: Array<{ id: string; page: Page; browser: BrowserConfig }>;
+  missingTargets: string[];
   close(): Promise<void>;
 }
-
-export function makeTargetId(url: string, used: Set<string>): string {
-  let base = "page";
-  try {
-    const u = new URL(url);
-    base = `${u.host}${u.pathname}${u.search}`.replace(/\/+$/, "") || u.host || "page";
-  } catch {
-    base = "page";
-  }
-  base = base.replace(/[^A-Za-z0-9._-]/g, "_") || "page";
-  let id = base;
-  let n = 2;
-  while (used.has(id)) id = `${base}#${n++}`;
-  used.add(id);
-  return id;
-}
+export { makeTargetId };
 
 /** 一次连接 CDP，发现所有匹配页面（不新开 tab）；每页给稳定可读的 target id。 */
 export async function openAllPages(
@@ -92,59 +79,26 @@ export async function openAllPages(
     await browser.close().catch(() => undefined);
     throw new BrowserError("浏览器没有可用上下文");
   }
-  const allPages: Page[] = [];
-  for (const ctx of contexts) {
-    for (const candidate of ctx.pages()) {
-      if (/^https?:/i.test(candidate.url())) allPages.push(candidate);
-    }
-  }
   try {
-    if (!targets.length) {
-      const found = allPages.filter((p) => !config.page_url_contains || p.url().includes(config.page_url_contains));
-      if (!found.length) {
-        throw new BrowserError(
-          `未找到 URL 包含 ${JSON.stringify(config.page_url_contains)} 的页面（不会自动新开 tab）`,
-        );
-      }
-      const used = new Set<string>();
-      return {
-        browser,
-        pages: found.map((page) => ({ id: makeTargetId(page.url(), used), page, browser: config })),
-        close: async () => { await browser.close().catch(() => undefined); },
-      };
-    }
-    // 指向要清：同一页面不得同时匹配多个 target
-    for (const p of allPages) {
-      const hits = targets.filter((t) => p.url().includes(t.browser.page_url_contains));
-      if (hits.length > 1) {
-        throw new BrowserError(`页面同时匹配多个 target（${hits.map((h) => h.id).join(", ")}）: ${p.url()}`);
+    const allPages: Page[] = [];
+    for (const ctx of contexts) {
+      for (const candidate of ctx.pages()) {
+        if (/^https?:/i.test(candidate.url())) allPages.push(candidate);
       }
     }
-    const usedPages = new Set<Page>();
-    const usedIds = new Set<string>();
-    const out: Array<{ id: string; page: Page; browser: BrowserConfig }> = [];
-    for (const target of targets) {
-      const matched = allPages.filter((p) =>
-        p.url().includes(target.browser.page_url_contains) && !usedPages.has(p));
-      if (!matched.length) {
-        throw new BrowserError(`target ${target.id} 找不到匹配页面（page_url_contains=${JSON.stringify(target.browser.page_url_contains)}）`);
-      }
-      let n = 1;
-      for (const page of matched) {
-        usedPages.add(page);
-        let id: string;
-        if (!usedIds.has(target.id)) {
-          id = target.id;
-        } else {
-          n = Math.max(n, 2);
-          while (usedIds.has(`${target.id}#${n}`)) n += 1;
-          id = `${target.id}#${n}`;
-        }
-        usedIds.add(id);
-        out.push({ id, page, browser: target.browser });
-      }
+    const { matched, missing } = resolveTargetPages(allPages, config, targets);
+    if (!matched.length) {
+      const desc = targets.length
+        ? `已配置 targets=[${targets.map((t) => `${t.id}:${t.browser.page_url_contains}`).join(", ")}] 但当前没有对应页面`
+        : `未找到 URL 包含 ${JSON.stringify(config.page_url_contains)} 的页面`;
+      throw new BrowserError(`${desc}（不会自动新开 tab；当前页面: ${allPages.map((p) => p.url()).join(", ") || "无"}）`);
     }
-    return { browser, pages: out, close: async () => { await browser.close().catch(() => undefined); } };
+    return {
+      browser,
+      pages: matched,
+      missingTargets: missing,
+      close: async () => { await browser.close().catch(() => undefined); },
+    };
   } catch (e) {
     await browser.close().catch(() => undefined);
     throw e;

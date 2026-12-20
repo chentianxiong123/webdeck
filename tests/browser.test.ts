@@ -137,10 +137,19 @@ test("openAllPages targets：同 target 多页 id 加 #2；页面同时匹配多
   );
   assert.equal(closed, true);
 
+  // 配置的 target 当前没打开：跳过并记录 missing，不再报错（当天只开某平台也能跑）
+  const partial = await openAllPages(cfg(), { connectOverCDP: async () => browser() }, [
+    { id: "a", browser: cfgA },
+    { id: "x", browser: cfg({ page_url_contains: "nomatch" }) },
+  ]);
+  assert.deepEqual(partial.pages.map((x) => x.id), ["a", "a#2"]);
+  assert.deepEqual(partial.missingTargets, ["x"]);
+  await partial.close();
+
   closed = false;
   await assert.rejects(
     () => openAllPages(cfg(), { connectOverCDP: async () => browser() }, [{ id: "x", browser: cfg({ page_url_contains: "nomatch" }) }]),
-    /找不到匹配页面/,
+    BrowserError,
   );
   assert.equal(closed, true);
 });

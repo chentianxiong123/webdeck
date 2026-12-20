@@ -7,7 +7,7 @@ import process from "node:process";
 import { openAllPages, type CdpPages } from "./browser.ts";
 import { PlaywrightChatPage } from "./chatpage.ts";
 import { loadConfig, saveConfigToml, type AppConfig } from "./config.ts";
-import { MultiLoopRunner } from "./multi_loop.ts";
+import { TabSupervisor } from "./tab_supervisor.ts";
 import { makePool, type AgentPool } from "./agents.ts";
 
 export interface PanelServerOptions {
@@ -65,7 +65,7 @@ export class PanelServer {
   private server: http.Server | null = null;
   private cfg: AppConfig;
   private running = false;
-  private runner: MultiLoopRunner | null = null;
+  private runner: TabSupervisor | null = null;
   private pool: AgentPool | null = null;
   private group: CdpPages | null = null;
   private lastError = "";
@@ -90,6 +90,7 @@ export class PanelServer {
       mode: this.cfg.agent.mode,
       agents: ["default", ...Object.keys(this.cfg.agents || {})],
       targets: this.runner?.status() || [],
+      missing_targets: this.runner?.missingTargets() || [],
       cdp_url: this.cfg.browser.cdp_url,
       config_path: this.configPath,
     };
@@ -107,15 +108,17 @@ export class PanelServer {
     const pool = makePool(this.cfg);
     this.pool = pool;
     let group: CdpPages | null = null;
-    let runner: MultiLoopRunner;
+    let runner: TabSupervisor;
     try {
       group = await openAllPages(this.cfg.browser, undefined, this.cfg.targets);
       this.group = group;
-      const targets = group.pages.map(({ id, page, browser }) => ({
-        id,
-        chat: new PlaywrightChatPage(page, browser),
-      }));
-      runner = new MultiLoopRunner({ targets, config: this.cfg, execute: (task) => pool.run(task) });
+      runner = new TabSupervisor({
+        config: this.cfg,
+        group,
+        execute: (task) => pool.run(task),
+        pollIntervalMs: 1500,
+      });
+      await runner.start();
     } catch (e) {
       await pool.close().catch(() => undefined);
       await group?.close().catch(() => undefined);
@@ -126,21 +129,18 @@ export class PanelServer {
     this.runner = runner;
     this.running = true;
     this.startedAt = new Date().toISOString();
-    runner.run()
-      .then((rounds) => { this.lastRound = Object.values(rounds).reduce((a, b) => a + b, 0); })
-      .catch((e: any) => { this.lastError = e?.message || String(e); })
-      .finally(async () => {
-        this.running = false;
-        this.runner = null;
-        await pool.close().catch(() => undefined);
-        await group?.close().catch(() => undefined);
-        this.pool = null;
-        this.group = null;
-      });
   }
 
   private async stopLoop(): Promise<void> {
     this.runner?.stop();
+    this.runner = null;
+    this.running = false;
+    const pool = this.pool;
+    const group = this.group;
+    this.pool = null;
+    this.group = null;
+    await Promise.resolve(pool?.close?.()).catch(() => undefined);
+    await group?.close().catch(() => undefined);
   }
 
   private async readBody(req: http.IncomingMessage): Promise<any> {

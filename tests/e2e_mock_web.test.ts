@@ -13,6 +13,7 @@ import { StateStore } from "../src/state.ts";
 import { MockChatSite, type MockMessage } from "./helpers/mock_chat_site.ts";
 import { AgentPool } from "../src/workers.ts";
 import { MultiLoopRunner } from "../src/multi_loop.ts";
+import { TabSupervisor } from "../src/tab_supervisor.ts";
 import { mkTmp } from "./helpers.ts";
 
 function findChrome(): string | null {
@@ -307,6 +308,86 @@ test("mock 网页 E2E：多个 web chat + 多个下游 agent 共存，目标指�
         assert.ok((await pageB.locator(".ai-msg").nth(1).innerText()).includes("收到B结果"));
       } finally {
         await pool.close();
+      }
+    });
+  } finally {
+    await siteA.close();
+    await siteB.close();
+  }
+});
+
+
+test("mock 网页 E2E：当天只开一个平台能跑，后来开另一个平台 tab 自动接管", { skip: !CHROME, timeout: 60000 }, async () => {
+  const siteA = await MockChatSite.start({
+    initialMessages: [
+      { role: "user", text: "开始A" },
+      { role: "ai", text: renderAgentJobBlock({ task: "ST任务", scope: "a.ts" }) },
+    ],
+    reply: () => "A收到",
+  });
+  const siteB = await MockChatSite.start({
+    initialMessages: [
+      { role: "user", text: "开始B" },
+      { role: "ai", text: renderAgentJobBlock({ task: "DB任务", scope: "b.ts" }) },
+    ],
+    reply: () => "B收到",
+  });
+  const dir = mkTmp();
+  try {
+    await withBrowser(async (browser) => {
+      const pageA = await browser.newPage();
+      await pageA.goto(siteA.url);
+      await pageA.locator(".ai-msg").first().waitFor({ state: "visible" });
+      const cfg = configFor(dir);
+      const base = siteCfg();
+      cfg.targets = [
+        { id: "st", browser: { ...base, page_url_contains: siteA.url } },
+        { id: "db", browser: { ...base, page_url_contains: siteB.url } },
+      ];
+      const group: any = { browser, pages: [], missingTargets: [], close: async () => undefined };
+      const results: string[] = [];
+      const sup = new TabSupervisor({
+        config: cfg,
+        group,
+        execute: async (task) => { results.push(`${task.task}|${task.agent || ""}`); return `res:${task.task}`; },
+        pollIntervalMs: 100000,
+      });
+      const waitFor = async (pred: () => boolean, timeout = 10000) => {
+        const end = Date.now() + timeout;
+        while (Date.now() < end) {
+          if (pred()) return;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        throw new Error("wait timeout");
+      };
+      try {
+        await sup.start();
+        assert.deepEqual(sup.status().map((s) => s.id), ["st"]);
+        assert.deepEqual(sup.missingTargets(), ["db"]);
+        await waitFor(() => siteA.stats().requests === 1);
+        assert.ok(siteA.stats().history[0].q.startsWith("[webdeck-result] page=st"));
+        assert.ok(siteA.stats().history[0].q.includes("res:ST任务"));
+        assert.deepEqual(results, ["ST任务|"]);
+
+        // 第二平台后开：自动挂载，st 不受影响
+        const pageB = await browser.newPage();
+        await pageB.goto(siteB.url);
+        await pageB.locator(".ai-msg").first().waitFor({ state: "visible" });
+        await sup.reconcile();
+        assert.deepEqual(sup.status().map((s) => s.id).sort(), ["db", "st"]);
+        assert.equal(sup.missingTargets().length, 0);
+        await waitFor(() => siteB.stats().requests === 1);
+        assert.ok(siteB.stats().history[0].q.startsWith("[webdeck-result] page=db"));
+        assert.ok(siteB.stats().history[0].q.includes("res:DB任务"));
+        assert.equal(siteA.stats().requests, 1);
+        assert.deepEqual(results, ["ST任务|", "DB任务|"]);
+
+        // 关掉 st 页：自动卸载；db 保留
+        await pageA.close();
+        await sup.reconcile();
+        assert.deepEqual(sup.status().map((s) => s.id), ["db"]);
+      } finally {
+        sup.stop();
       }
     });
   } finally {
