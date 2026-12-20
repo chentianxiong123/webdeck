@@ -3,7 +3,7 @@
 import path from "node:path";
 import type { AppConfig } from "./config.ts";
 import { getDriver } from "./drivers/index.ts";
-import { LocalModelClient, parseModelJson, type ChatJsonClient } from "./subagent.ts";
+import { LocalModelClient, parseModelOutput, type ChatClient } from "./subagent.ts";
 
 export function buildDriverOptions(cfg: AppConfig): any {
   const a = cfg.agent;
@@ -40,7 +40,7 @@ export function buildDriverOptions(cfg: AppConfig): any {
   };
 }
 
-export class DriverClient implements ChatJsonClient {
+export class DriverClient implements ChatClient {
   private mode: string;
   private driverOpts: any;
   constructor(mode: string, driverOpts: any) {
@@ -48,13 +48,13 @@ export class DriverClient implements ChatJsonClient {
     this.driverOpts = driverOpts;
   }
 
-  async chatJson(system: string, user: string): Promise<Record<string, any>> {
+  async chat(system: string, user: string): Promise<Record<string, any>> {
     const driver = await getDriver(this.mode);
-    const prompt = `${system}\n\n${user}\n\n只输出一个 JSON 对象，不要 markdown 代码块，不要解释。`;
+    const prompt = `${system}\n\n${user}\n\n只输出自研行式结果块（begin subagent output ... end subagent output），禁止 JSON，不要解释。`;
     const session = await driver.create(this.driverOpts);
     try {
       const reply = await driver.drive(session, prompt);
-      return parseModelJson(reply);
+      return parseModelOutput(reply);
     } finally {
       await Promise.resolve(driver.dispose(session)).catch(() => undefined);
     }
@@ -63,7 +63,7 @@ export class DriverClient implements ChatJsonClient {
   async close(): Promise<void> {}
 }
 
-export function makeClient(cfg: AppConfig): ChatJsonClient {
+export function makeClient(cfg: AppConfig): ChatClient {
   if (cfg.agent.mode === "openai") return new LocalModelClient(cfg.model);
   return new DriverClient(cfg.agent.mode, buildDriverOptions(cfg));
 }

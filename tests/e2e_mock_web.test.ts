@@ -10,7 +10,7 @@ import { chromium, type Browser } from "playwright";
 import { PlaywrightChatPage } from "../src/chatpage.ts";
 import { defaultConfig, type BrowserConfig } from "../src/config.ts";
 import { WebDeckLoop } from "../src/loop.ts";
-import type { ResultItem, Task } from "../src/protocol.ts";
+import { renderAgentJobBlock, type ResultItem, type Task } from "../src/protocol.ts";
 import { StateStore } from "../src/state.ts";
 import { MockChatSite, type MockMessage } from "./helpers/mock_chat_site.ts";
 import { item, mkTmp } from "./helpers.ts";
@@ -53,7 +53,7 @@ function siteCfg(over: Partial<BrowserConfig> = {}): BrowserConfig {
 }
 
 function jobBlock(roundId: string, jobIds: string[], extraTask: Record<string, any> = {}): string {
-  return "```agentjob\n" + JSON.stringify({
+  return renderAgentJobBlock({
     tool: "subagent",
     call_id: roundId,
     id: roundId,
@@ -65,7 +65,7 @@ function jobBlock(roundId: string, jobIds: string[], extraTask: Record<string, a
       payload: `p-${id}`,
       ...extraTask,
     })),
-  }) + "\n```";
+  } as any);
 }
 
 function configFor(dir: string, over: Record<string, any> = {}) {
@@ -123,7 +123,7 @@ test("mock 网页 E2E：扫任务块 → 子任务 → 回灌结果", { skip: !C
       const stats = site.stats();
       assert.equal(stats.requests, 1);
       assert.ok(stats.history[0].q.startsWith("[webdeck-result] call_id=r1 tool=subagent"));
-      assert.ok(stats.history[0].q.includes('"task_id": "t1"'));
+      assert.ok(stats.history[0].q.includes("begin result t1"));
       await page.locator(".ai-msg").nth(1).waitFor({ state: "visible" });
       const aiTexts = await page.locator(".ai-msg").allInnerTexts();
       assert.equal(aiTexts.length, 2);
@@ -332,7 +332,7 @@ test("mock 网页 E2E：一轮多子代理并行扇出", { skip: !CHROME, timeou
       assert.ok(subagentSpan < 280, `并行子代理耗时应明显小于串行 300ms，实际 ${subagentSpan}ms`);
       assert.equal(site.stats().requests, 1);
       const q = site.stats().history[0].q;
-      for (const id of ["t1", "t2", "t3"]) assert.ok(q.includes(`"task_id": "${id}"`));
+      for (const id of ["t1", "t2", "t3"]) assert.ok(q.includes(`begin result ${id}`));
       await page.locator(".ai-msg").nth(1).waitFor({ state: "visible" });
       assert.ok((await page.locator(".ai-msg").last().innerText()).includes("三个子任务都已收到"));
     });

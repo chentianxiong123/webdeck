@@ -5,7 +5,7 @@
 - **短命**：用完即焚，不常驻。
 - **无记忆**：不写长期共享记忆/计划文件；工作产物不是指令。
 - **零权限**：只做 collect 或 rewrite；不能发消息、不能递归扇出、不能修改目标/范围/验收。
-- **单次结构化调用**：不是带 tool loop 的 ReAct agent；用本地推理（vLLM / llama.cpp / Ollama 的 OpenAI 兼容端点 + JSON schema 约束解码）。
+- **单次结构化调用**：不是带 tool loop 的 ReAct agent；用本地推理（vLLM / llama.cpp / Ollama 的 OpenAI 兼容端点），输出自研行式块（WLP，禁止 JSON），由解析器/schema 严格校验。
 
 ## 允许的两类任务
 
@@ -26,7 +26,7 @@
 - 满足 `acceptance` 或确认无法完成 → 立即结束，**最多输出一次结果**。
 - 不确定即 `uncertain`，禁止补全式猜测；不输出建议/评价/"下一步"。
 - 上下文隔离：看不到其它子任务结果（只能看到 `depends_on` 的上游事实）。
-- 只输出符合给定 schema 的 JSON。
+- 只输出自研行式结果块（begin subagent output ... end subagent output），禁止 JSON / `{ }` 对象 / markdown 代码块。
 - 任务必须带 `goal` + `acceptance`；缺失会被 `SubagentRunner` 直接拒绝。
 - 多子代理：`agentjob.jobs[]` 多个任务可并行；独立任务互不依赖，依赖用 `depends_on` 分层。
 
@@ -37,7 +37,7 @@
 - rewrite：`task_id / status / applied / diff / unchanged_reason`
 
 校验规则：
-- JSON 严格解析；未知字段拒绝；状态枚举；缺必填字段判失败。
+- 行式块严格解析（禁止 JSON）；未知字段/重复字段拒绝；状态枚举；缺必填字段判失败。
 - 引文必须逐字可核对（调度器验证，不信自报）。
 
 ## 工具与执行

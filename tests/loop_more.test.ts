@@ -7,6 +7,7 @@ import { defaultConfig } from "../src/config.ts";
 import { WebDeckLoop } from "../src/loop.ts";
 import { StateStore } from "../src/state.ts";
 import { item, mkTmp } from "./helpers.ts";
+import { renderAgentJobBlock } from "../src/protocol.ts";
 
 class FakePage implements ChatPage {
   turns: Turn[];
@@ -33,7 +34,7 @@ function cfgFor(dir: string, over: Record<string, any> = {}) {
 }
 
 function jobTurn(block: any, key = "k1", fence = "agentjob"): Turn {
-  return { key, text: `回答\n\n\`\`\`${fence}\n${JSON.stringify(block)}\n\`\`\`` };
+  return { key, text: `回答\n\n${renderAgentJobBlock(block, fence)}` };
 }
 
 test("submit 失败：审计 job_failed 并抛出", async () => {

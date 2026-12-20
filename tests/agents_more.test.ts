@@ -73,5 +73,5 @@ test("makeClient 工厂与 DriverClient 未知驱动报错", async () => {
   assert.ok(client instanceof DriverClient);
   await client.close?.();
   const bad = new DriverClient("nope", {});
-  await assert.rejects(() => bad.chatJson("s", "u"), /未知驱动/);
+  await assert.rejects(() => bad.chat("s", "u"), /未知驱动/);
 });

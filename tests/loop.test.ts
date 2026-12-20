@@ -7,6 +7,7 @@ import type { ChatPage, Turn } from "../src/chatpage.ts";
 import { defaultConfig } from "../src/config.ts";
 import { StateStore } from "../src/state.ts";
 import { item, mkTmp } from "./helpers.ts";
+import { renderAgentJobBlock } from "../src/protocol.ts";
 
 class FakePage implements ChatPage {
   turns: Turn[];
@@ -20,7 +21,7 @@ class FakePage implements ChatPage {
 }
 
 function jobTurn(block: Record<string, any>, prefix = "我想让你查一下"): Turn {
-  const content = `好的，${prefix}\n\n\`\`\`agentjob\n${JSON.stringify(block)}\n\`\`\``;
+  const content = `好的，${prefix}\n\n${renderAgentJobBlock(block as any)}\n\n后记`;
   return { key: "assistant:1:abc", text: content };
 }
 
@@ -80,7 +81,7 @@ test("handle turn bad block logged", async () => {
     page, config: cfg, state,
     execute: async () => { throw new Error("不应执行"); },
   });
-  assert.equal(await loop.handleTurn({ key: "k", text: "```agentjob\n{bad}\n```" }), null);
+  assert.equal(await loop.handleTurn({ key: "k", text: "```agentjob\nbad block\n```" }), null);
   const audit = fs.readFileSync(path.join(cfg.state_dir, "audit.jsonl"), "utf8");
   assert.ok(audit.includes('"event":"protocol_error"'));
 });

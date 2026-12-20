@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { SubagentError } from "../src/errors.ts";
-import { LocalModelClient, SubagentRunner, parseModelJson, type ChatJsonClient } from "../src/subagent.ts";
+import { LocalModelClient, SubagentRunner, parseModelOutput, type ChatClient } from "../src/subagent.ts";
 import { item, mkTask, mkTmp } from "./helpers.ts";
 
-class FakeClient implements ChatJsonClient {
+class FakeClient implements ChatClient {
   data: any;
   lastOpts: any = null;
   constructor(data: any) { this.data = data; }
-  async chatJson(_s: string, _u: string, opts: any = {}): Promise<Record<string, any>> {
+  async chat(_s: string, _u: string, opts: any = {}): Promise<Record<string, any>> {
     this.lastOpts = opts;
     if (this.data instanceof Error) throw this.data;
     return this.data;
@@ -59,11 +59,16 @@ test("rewrite applied=false 使用 unchanged_reason；task_id mismatch", async (
   await assert.rejects(() => bad.execute(mkTask({ id: "t2", type: "rewrite" }), {}), SubagentError);
 });
 
-test("parseModelJson 严格拒绝非法/数组/夹带文本", () => {
-  assert.deepEqual(parseModelJson("```json\n{\"a\":1}\n```"), { a: 1 });
-  assert.throws(() => parseModelJson("not json"), SubagentError);
-  assert.throws(() => parseModelJson("[1,2]"), SubagentError);
-  assert.throws(() => parseModelJson("prefix {\"a\":1}"), SubagentError);
+test("parseModelOutput 自研行式输出：合法/拒绝 JSON/拒绝非法", () => {
+  const ok = parseModelOutput(
+    "begin subagent output t1\ntype = collect\nstatus = found\nfound = true\nuncertain = false\nbegin quote\nloc = \"a.txt:1\"\ntext = \"hello\"\nend quote\nend subagent output",
+  );
+  assert.equal(ok.task_id, "t1");
+  assert.deepEqual(ok.quotes, [{ loc: "a.txt:1", text: "hello" }]);
+  assert.throws(() => parseModelOutput('{"a":1}'), /禁止 JSON/);
+  assert.throws(() => parseModelOutput("not the format"), SubagentError);
+  assert.throws(() => parseModelOutput("[1,2]"), SubagentError);
+  assert.throws(() => parseModelOutput("begin subagent output t1\ntype = collect\nstatus = found\nfound = true\nend subagent output\n{"), SubagentError);
 });
 
 test("LocalModelClient 非 200 / 非法响应", async () => {
@@ -71,9 +76,9 @@ test("LocalModelClient 非 200 / 非法响应", async () => {
   try {
     globalThis.fetch = (async () => new Response("oops", { status: 500 })) as any;
     const c = new LocalModelClient({ base_url: "http://local/v1", model: "m", api_key: "k", timeout_s: 5, temperature: 0 });
-    await assert.rejects(() => c.chatJson("s", "u"), SubagentError);
+    await assert.rejects(() => c.chat("s", "u"), SubagentError);
     globalThis.fetch = (async () => new Response("{\"weird\":1}", { status: 200 })) as any;
-    await assert.rejects(() => c.chatJson("s", "u"), SubagentError);
+    await assert.rejects(() => c.chat("s", "u"), SubagentError);
     await c.close();
   } finally {
     globalThis.fetch = orig;

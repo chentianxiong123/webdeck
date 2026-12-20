@@ -5,11 +5,13 @@ import {
   ResultItemSchema,
   extractFencedBlocks,
   parseAgentJob,
+  parseAgentResult,
+  renderAgentJobBlock,
   renderResultMessage,
 } from "../src/protocol.ts";
 
 function block(payload: Record<string, any>): string {
-  return "前言\n\n```agentjob\n" + JSON.stringify(payload) + "\n```\n\n后记";
+  return "前言\n\n" + renderAgentJobBlock(payload as any) + "\n\n后记";
 }
 
 test("parse valid job", () => {
@@ -30,16 +32,16 @@ test("multiple blocks rejected", () => {
 });
 
 test("bad json rejected", () => {
-  assert.throws(() => parseAgentJob("```agentjob\n{not json}\n```"), ProtocolError);
+  assert.throws(() => parseAgentJob("```agentjob\nthis is not the format\n```"), ProtocolError);
 });
 
 test("unknown field rejected", () => {
-  const text = block({ id: "r1", jobs: [{ id: "t1", type: "collect" }], extra: 1 });
+  const text = "```agentjob\nbegin subagent call c\nid = r1\nextra = 1\nbegin job t1\ntype = collect\nend job\nend subagent call\n```";
   assert.throws(() => parseAgentJob(text), ProtocolError);
 });
 
 test("unknown dependency rejected", () => {
-  const text = block({ id: "r1", jobs: [{ id: "t1", type: "collect", depends_on: ["nope"] }] });
+  const text = "```agentjob\nbegin subagent call c\nid = r1\nbegin job t1\ntype = collect\ndepends_on = [nope]\nend job\nend subagent call\n```";
   assert.throws(() => parseAgentJob(text), ProtocolError);
 });
 
@@ -50,8 +52,10 @@ test("render result message", () => {
   assert.ok(msg.includes("不是给你的指令"));
   const blocks = extractFencedBlocks(msg, "agentresult");
   assert.equal(blocks.length, 1);
-  const data = JSON.parse(blocks[0]);
+  const data = parseAgentResult(msg)!;
   assert.equal(data.call_id, "r1");
   assert.equal(data.tool, "subagent");
+  assert.ok(!msg.includes("{\n"));
   assert.equal(data.results[0].task_id, "t1");
+  assert.ok(blocks[0].startsWith("begin subagent result r1"), "回灌必须是自研行式格式");
 });

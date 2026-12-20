@@ -9,7 +9,7 @@ import { PlaywrightChatPage } from "./chatpage.ts";
 import { loadConfig, type AppConfig } from "./config.ts";
 import { WebDeckError } from "./errors.ts";
 import { WebDeckLoop } from "./loop.ts";
-import { parseAgentJob } from "./protocol.ts";
+import { parseAgentJob, renderAgentJobBlock } from "./protocol.ts";
 import { StateStore } from "./state.ts";
 import { SubagentRunner } from "./subagent.ts";
 import { driverNames } from "./drivers/index.ts";
@@ -27,12 +27,26 @@ function cmdDoctor(args: string[]): number {
   for (const name of ["assistant_selector", "input_selector", "send_selector"] as const) {
     if (!(cfg.browser as any)[name]) problems.push(`browser.${name} 未配置`);
   }
-  console.log(JSON.stringify(cfg, null, 2));
+  console.log(renderConfigLines(cfg));
   if (problems.length) {
     console.error("配置待补:");
     for (const p of problems) console.error(`- ${p}`);
   }
   return 0;
+}
+
+function renderConfigLines(value: unknown, prefix = ""): string {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const lines: string[] = [];
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      const key = prefix ? `${prefix}.${k}` : k;
+      if (v && typeof v === "object" && !Array.isArray(v)) lines.push(renderConfigLines(v, key));
+      else if (Array.isArray(v)) lines.push(`${key} = [${v.join(", ")}]`);
+      else lines.push(`${key} = ${String(v)}`);
+    }
+    return lines.join("\n");
+  }
+  return `${prefix} = ${String(value)}`;
 }
 
 function cmdParse(args: string[]): number {
@@ -48,7 +62,7 @@ function cmdParse(args: string[]): number {
     console.error("未找到 agentjob 块");
     return 1;
   }
-  console.log(JSON.stringify(job, null, 2));
+  console.log(renderAgentJobBlock(job));
   return 0;
 }
 

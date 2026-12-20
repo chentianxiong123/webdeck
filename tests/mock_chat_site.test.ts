@@ -89,7 +89,7 @@ test("mock 站：初始消息渲染 + 普通文本/代码块 DOM 两种模式 + 
     await plain.close();
   }
 
-  const fenced = "前言\n\n```agentjob\n{\"id\":\"r1\",\"jobs\":[{\"id\":\"t1\",\"type\":\"collect\"}]}\n```\n\n后记";
+  const fenced = "前言\n\n```agentjob\nbegin subagent call r1\nid = r1\nbegin job t1\ntype = collect\nend job\nend subagent call\n```\n\n后记";
   const rich = await MockChatSite.start({
     initialMessages: [
       { role: "user", text: "开始" },
@@ -106,7 +106,7 @@ test("mock 站：初始消息渲染 + 普通文本/代码块 DOM 两种模式 + 
       assert.equal(await page.locator(".ai-msg pre code.language-agentjob").count(), 1);
       const inner = await page.locator(".ai-msg").first().innerText();
       assert.ok(!inner.includes("```agentjob"), "DOM 渲染后 innerText 不应包含 fence 标记");
-      assert.ok(inner.includes('"id":"r1"'));
+      assert.ok(inner.includes("id = r1"));
     });
   } finally {
     await rich.close();

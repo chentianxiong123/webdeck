@@ -3,13 +3,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SubagentError } from "../src/errors.ts";
-import { COLLECT_SYSTEM, REWRITE_SYSTEM, SubagentRunner, type ChatJsonClient } from "../src/subagent.ts";
+import { COLLECT_SYSTEM, REWRITE_SYSTEM, SubagentRunner, type ChatClient } from "../src/subagent.ts";
 import { runJob } from "../src/scheduler.ts";
 import { item, mkJob, mkTask, mkTmp } from "./helpers.ts";
 
-class CountingClient implements ChatJsonClient {
+class CountingClient implements ChatClient {
   calls = 0;
-  async chatJson(): Promise<Record<string, any>> {
+  async chat(): Promise<Record<string, any>> {
     this.calls += 1;
     return { task_id: "t1", status: "not_found" };
   }
@@ -35,7 +35,8 @@ test("子代理提示词包含明确任务/验收/收敛约束", () => {
   for (const sys of [COLLECT_SYSTEM, REWRITE_SYSTEM]) {
     assert.ok(sys.includes("不是决策者"));
     assert.ok(sys.includes("不扩大范围"));
-    assert.ok(sys.includes("只输出一个 JSON 对象"));
+    assert.ok(sys.includes("不是 JSON"));
+    assert.ok(sys.includes("禁止输出 { }"));
     assert.ok(sys.includes("最多输出一次结果"));
   }
   const dir = mkTmp();
