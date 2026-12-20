@@ -9,6 +9,7 @@ import type { TaskExecutor } from "./scheduler.ts";
 import { StateStore } from "./state.ts";
 import { KeyedMutex, resolveTargetPages } from "./targets.ts";
 import { conversationStore } from "./conversation_state.ts";
+import { PlatformCooldowns } from "./cooldown.ts";
 
 function safeDirName(id: string): string {
   const s = id.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "_");
@@ -48,7 +49,10 @@ export class TabSupervisor {
   private stopped = false;
   private missing: string[] = [];
   private lastError = "";
+  private paused = new Set<string>();
   private locks = new KeyedMutex();
+  private cooldowns = new PlatformCooldowns();
+  private platforms = new Set<string>();
 
   constructor(opts: SupervisorOptions) {
     this.config = opts.config;
@@ -93,17 +97,19 @@ export class TabSupervisor {
     const detached: string[] = [];
     for (const [id, entry] of [...this.entries.entries()]) {
       const want = wanted.get(id);
-      if (!want || want.page !== entry.page) {
+      if (!want || want.page !== entry.page || this.paused.has(id)) {
         entry.loop.stop();
         this.entries.delete(id);
         detached.push(id);
       }
     }
     for (const item of matched) {
+      if (this.paused.has(item.id)) continue;
       if (this.entries.has(item.id)) continue;
       const state = new StateStore(path.join(this.config.state_dir, "targets", safeDirName(item.id)));
       const chat = this.makeChat(item.page, item.browser);
       const platform = this.platformKey(item.page, item.id.split("#")[0]);
+      this.platforms.add(platform);
       const loop = new WebDeckLoop({
         page: chat,
         config: this.config,
@@ -113,6 +119,7 @@ export class TabSupervisor {
         platform,
         roundLock: (fn) => this.locks.run(platform, fn),
         stateForConversation: (info) => conversationStore(this.config, platform, info),
+        cooldowns: this.cooldowns,
       });
       const entry: Entry = { id: item.id, page: item.page, chat, state, loop, running: true, rounds: 0, error: "" };
       this.entries.set(item.id, entry);
@@ -151,6 +158,32 @@ export class TabSupervisor {
 
   missingTargets(): string[] {
     return [...this.missing];
+  }
+
+  pausedTargets(): string[] {
+    return [...this.paused];
+  }
+
+  pause(id: string): void {
+    this.paused.add(id);
+    const e = this.entries.get(id);
+    if (e) {
+      e.loop.stop();
+      this.entries.delete(id);
+    }
+  }
+
+  resume(id: string): void {
+    this.paused.delete(id);
+  }
+
+  cooldownStatus(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const p of this.platforms) {
+      const sec = this.cooldowns.remaining(p);
+      if (sec > 0) out[p] = sec;
+    }
+    return out;
   }
 
   getLastError(): string {

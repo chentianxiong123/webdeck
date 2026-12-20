@@ -30,3 +30,8 @@ details.card summary { cursor: pointer; color: var(--fg); font-weight: 600; }
 .block { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 6px; }
 .block-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; margin-bottom: 4px; }
 .block pre { margin: 0; white-space: pre-wrap; word-break: break-all; font: 11px/1.45 ui-monospace, monospace; color: var(--fg); }
+
+.targets-box { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.target-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; }
+.target-row .tname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.target-row.paused { opacity: .55; }

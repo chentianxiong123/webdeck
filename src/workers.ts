@@ -115,6 +115,7 @@ interface AgentEntry {
   client: WorkerClient;
   runner: SubagentRunner;
   chain: Promise<void>;
+  ephemeral: boolean;
 }
 
 export class AgentPool {
@@ -129,6 +130,7 @@ export class AgentPool {
         client,
         runner: new SubagentRunner(client, cfg.workspace),
         chain: Promise.resolve(),
+        ephemeral: agent.session_mode === "ephemeral",
       });
     }
   }
@@ -148,6 +150,11 @@ export class AgentPool {
       () => entry.runner.execute({ task: task.task, scope: task.scope || "" }),
     );
     entry.chain = job.then(() => undefined, () => undefined);
+    if (entry.ephemeral) {
+      return job.finally(() => {
+        void Promise.resolve(entry.client.close?.()).catch(() => undefined);
+      });
+    }
     return job;
   }
 

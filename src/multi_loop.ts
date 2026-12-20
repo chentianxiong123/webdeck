@@ -9,6 +9,7 @@ import type { TaskExecutor } from "./scheduler.ts";
 import { StateStore } from "./state.ts";
 import { KeyedMutex } from "./targets.ts";
 import { conversationStore } from "./conversation_state.ts";
+import { PlatformCooldowns } from "./cooldown.ts";
 
 export interface TargetSpec {
   id: string;
@@ -36,6 +37,7 @@ export class MultiLoopRunner {
   constructor(opts: { targets: TargetSpec[]; config: AppConfig; execute: TaskExecutor }) {
     if (!opts.targets.length) throw new WebDeckError("至少需要一个 web chat 目标页面");
     const locks = new KeyedMutex();
+    const cooldowns = new PlatformCooldowns();
     for (const spec of opts.targets) {
       if (!spec.id) throw new WebDeckError("target id 不能为空");
       if (this.byId.has(spec.id)) throw new WebDeckError(`target id 重复: ${spec.id}`);
@@ -50,6 +52,7 @@ export class MultiLoopRunner {
         platform,
         roundLock: (fn) => locks.run(platform, fn),
         stateForConversation: (info) => conversationStore(opts.config, platform, info),
+        cooldowns,
       });
       const entry: TargetEntry = { id: spec.id, chat: spec.chat, state, loop };
       this.entries.push(entry);

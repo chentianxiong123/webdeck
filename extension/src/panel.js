@@ -38,8 +38,38 @@ function renderStatus(s) {
     `CDP: ${s.cdp_url}\n` +
     `web chat 目标:\n  ${targets}\n` +
     (Array.isArray(s.missing_targets) && s.missing_targets.length ? `未打开: ${s.missing_targets.join(", ")}\n` : "") +
+    (s.cooldowns && Object.keys(s.cooldowns).length ? `冷却中: ${Object.entries(s.cooldowns).map(([k, v]) => `${k}(${v}s)`).join(", ")}\n` : "") +
     `最近轮次: ${s.last_round}${s.started_at ? " | 启动: " + s.started_at : ""}`;
   $("errLine").textContent = s.last_error || "";
+  renderTargets(s);
+}
+
+function renderTargets(s) {
+  const box = $("targetsBox");
+  if (!box) return;
+  box.textContent = "";
+  const paused = new Set(s.paused_targets || []);
+  const rows = [...(s.targets || []), ...(s.paused_targets || []).filter((id) => !(s.targets || []).some((t) => t.id === id)).map((id) => ({ id, pausedOnly: true }))];
+  for (const t of rows) {
+    const row = document.createElement("div");
+    row.className = "target-row" + (paused.has(t.id) ? " paused" : "");
+    const name = document.createElement("span");
+    name.className = "tname";
+    name.textContent = t.pausedOnly ? `${t.id}（已暂停）` : `${t.id} · calls=${t.calls}${t.cid ? " · 已续接" : ""}${t.error ? " · " + t.error : ""}`;
+    const btn = document.createElement("button");
+    btn.className = "ghost small";
+    btn.textContent = paused.has(t.id) ? "恢复" : "暂停";
+    btn.onclick = async () => {
+      try {
+        await api(paused.has(t.id) ? "/api/target/resume" : "/api/target/pause", { method: "POST", body: { id: t.id } });
+        await refresh();
+      } catch (e) {
+        setErr(String(e.message || e));
+      }
+    };
+    row.append(name, btn);
+    box.append(row);
+  }
 }
 
 async function refresh() {

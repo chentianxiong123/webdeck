@@ -49,6 +49,7 @@ const ModelCfg = z.object({
 
 export const AgentCfg = z.object({
   mode: z.enum(["openai", "pi", "claude", "codex", "opencode", "dsh"]).default("openai"),
+  session_mode: z.enum(["persistent", "ephemeral"]).default("persistent"),
   sandbox: z.boolean().default(true),
   sandbox_dir: z.string().default(""),
   model: z.string().default(""),
@@ -84,6 +85,7 @@ const SchedulerCfg = z.object({
   cooldown_min_s: z.number().min(0).default(8),
   cooldown_max_s: z.number().min(0).default(20),
   max_rounds_per_day: z.number().int().min(1).default(40),
+  platform_cooldown_s: z.number().min(0).default(300),
 }).strict();
 
 export type BrowserConfig = z.infer<typeof BrowserCfg>;

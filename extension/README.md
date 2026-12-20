@@ -12,6 +12,6 @@ Chrome → `chrome://extensions` → 打开「开发者模式」→「加载已�
 
 点工具栏图标打开侧边栏控制台：
 - 看状态：运行/停止、模式、agents、多个 web chat 目标（id/calls/是否续接）、CDP、最近轮次
-- 启动/停止（单 worker）
+- 启动/停止；每个 web chat target 可单独暂停/恢复
 - 编辑核心配置（agent/mode/model/scheduler）与浏览器选择器，保存回写 config.toml
 - 扫描当前标签页的 `agentjob` / `agentresult` 块（兼容 `<pre><code class="language-agentjob">` DOM 与围栏文本）

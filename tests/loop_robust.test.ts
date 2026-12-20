@@ -137,3 +137,29 @@ test("任务指定未知 agent：回灌明确失败文本（不执行默认 agen
   assert.ok(page.submitted[0].startsWith("[webdeck-result] page= agent=ghost") || page.submitted[0].startsWith("[webdeck-result] agent=ghost"));
   await pool.close();
 });
+
+test("平台错误冷却：错误后冷却期内拒绝新任务，到期恢复", async () => {
+  const dir = mkTmp();
+  const cfg = cfgFor(dir);
+  cfg.scheduler.platform_cooldown_s = 10;
+  const { PlatformCooldowns } = await import("../src/cooldown.ts");
+  let now = 1_000_000;
+  const cooldowns = new PlatformCooldowns(() => now);
+  const page = new ScriptedPage([valid("一", "k1"), valid("二", "k2"), valid("三", "k3")]);
+  let calls = 0;
+  const loop = new WebDeckLoop({
+    page, config: cfg, state: new StateStore(cfg.state_dir), targetId: "p", platform: "plat", cooldowns,
+    execute: async () => { calls += 1; throw new Error("platform boom"); },
+  });
+  // 执行器错误被 runTask 吞成失败文本，不触发平台冷却；这里用页面提交失败触发
+  page.submit = async () => { throw new Error("submit boom"); };
+  await assert.rejects(() => loop.handleTurn(page.turns.shift()!), /submit boom/);
+  assert.equal(cooldowns.isCooling("plat"), true);
+  await assert.rejects(() => loop.handleTurn(page.turns.shift()!), /冷却中/);
+  assert.equal(calls, 1);
+  now += 11_000;
+  assert.equal(cooldowns.isCooling("plat"), false);
+  page.submit = async (t: string) => { page.submitted.push(t); };
+  const out = await loop.handleTurn(page.turns.shift()!);
+  assert.ok(out);
+});

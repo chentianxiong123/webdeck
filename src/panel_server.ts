@@ -92,6 +92,8 @@ export class PanelServer {
       agents: ["default", ...Object.keys(this.cfg.agents || {})],
       targets,
       missing_targets: this.runner?.missingTargets() || [],
+      paused_targets: this.runner?.pausedTargets() || [],
+      cooldowns: this.runner?.cooldownStatus() || {},
       cdp_url: this.cfg.browser.cdp_url,
       config_path: this.configPath,
     };
@@ -209,6 +211,19 @@ export class PanelServer {
       if (req.method === "POST" && url.pathname === "/api/stop") {
         await this.stopLoop();
         return send(200, { ...this.status(), note: "已请求停止（当前轮结束后退出）" });
+      }
+      if (req.method === "POST" && url.pathname === "/api/target/pause") {
+        if (!this.runner) throw new Error("未运行");
+        const body = await this.readBody(req);
+        this.runner.pause(String(body.id || ""));
+        return send(200, this.status());
+      }
+      if (req.method === "POST" && url.pathname === "/api/target/resume") {
+        if (!this.runner) throw new Error("未运行");
+        const body = await this.readBody(req);
+        this.runner.resume(String(body.id || ""));
+        await this.runner.reconcile();
+        return send(200, this.status());
       }
       return send(404, { ok: false, error: "未知接口" });
     } catch (e: any) {

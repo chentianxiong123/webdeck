@@ -98,6 +98,8 @@ cooldown_min_s = 8.0
 cooldown_max_s = 20.0
 # 每日本地任务轮次上限（超过明确报错停止）
 max_rounds_per_day = 40
+# 平台错误冷却秒数（对齐 AIweb2mcp；0=关闭）
+platform_cooldown_s = 300
 
 # 多下游 agent（可选）：任务块里写 agent = coder 路由；不写走 [agent]（default）
 # [agents.coder]

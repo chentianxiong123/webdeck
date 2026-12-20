@@ -101,3 +101,30 @@ test("同 agent 并发请求串行排队（不会触发 worker busy）", async (
   assert.equal(results.length, 3);
   await pool.close();
 });
+
+test("session_mode=ephemeral：每个任务后关闭 worker；persistent 跨任务复用", async () => {
+  const cfg = cfgWithAgents();
+  cfg.agent = { ...cfg.agent, session_mode: "ephemeral" };
+  cfg.agents = { ...cfg.agents, coder: { ...cfg.agents.coder, session_mode: "persistent" } };
+  const closes = { default: 0, coder: 0 };
+  const calls = { default: 0, coder: 0 };
+  const mk = (name: keyof typeof closes) => ({
+    async chat() { calls[name] += 1; return name; },
+    async close() { closes[name] += 1; },
+  });
+  const pool = new AgentPool(cfg, {
+    default: mk("default"),
+    coder: mk("coder"),
+    reviewer: { async chat() { return "r"; }, async close() {} },
+  });
+  await pool.run({ task: "a" });
+  await pool.run({ task: "b" });
+  assert.equal(calls.default, 2);
+  assert.equal(closes.default, 2, "ephemeral default 每任务释放");
+  await pool.run({ task: "c", agent: "coder" });
+  await pool.run({ task: "d", agent: "coder" });
+  assert.equal(calls.coder, 2);
+  assert.equal(closes.coder, 0, "persistent coder 跨任务保留");
+  await pool.close();
+  assert.equal(closes.coder, 1);
+});

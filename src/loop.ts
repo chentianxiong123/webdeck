@@ -6,6 +6,7 @@ import { ProtocolError, RateLimitError, SessionLostError } from "./errors.ts";
 import { parseAgentJob, renderResultMessage } from "./protocol.ts";
 import { runTask, type TaskExecutor } from "./scheduler.ts";
 import { StateStore, blockKey } from "./state.ts";
+import type { PlatformCooldowns } from "./cooldown.ts";
 import { sleep } from "./waiting.ts";
 
 export class WebDeckLoop {
@@ -14,6 +15,7 @@ export class WebDeckLoop {
   private state: StateStore;
   private targetState: StateStore;
   private stateForConversation: ((info: { cid: string; url: string; platform: string }) => StateStore) | null;
+  private cooldowns: PlatformCooldowns | null;
   private platformKey: string;
   private execute: TaskExecutor;
   private stopped = false;
@@ -33,6 +35,7 @@ export class WebDeckLoop {
     platform?: string;
     roundLock?: <T>(fn: () => Promise<T>) => Promise<T>;
     stateForConversation?: (info: { cid: string; url: string; platform: string }) => StateStore;
+    cooldowns?: PlatformCooldowns;
   }) {
     this.page = opts.page;
     this.config = opts.config;
@@ -43,6 +46,7 @@ export class WebDeckLoop {
     this.platformKey = opts.platform || this.targetId.split("#")[0] || "default";
     this.roundLock = opts.roundLock || null;
     this.stateForConversation = opts.stateForConversation || null;
+    this.cooldowns = opts.cooldowns || null;
   }
 
   private async restoreConversation(): Promise<void> {
@@ -121,6 +125,10 @@ export class WebDeckLoop {
       this.state.audit("duplicate_skipped", { turn_key: turn.key });
       return null;
     }
+    if (this.cooldowns?.isCooling(this.platformKey)) {
+      const sec = this.cooldowns.remaining(this.platformKey);
+      throw new RateLimitError(`平台 ${this.platformKey} 冷却中（剩余 ${sec}s），暂不执行任务`);
+    }
     const dailyCount = this.state.getDailyRounds();
     const dailyLimit = this.config.scheduler.max_rounds_per_day;
     if (dailyCount >= dailyLimit) {
@@ -137,10 +145,13 @@ export class WebDeckLoop {
       if (typeof (this.page as any).waitIdle === "function") {
         await (this.page as any).waitIdle();
       }
+      this.cooldowns?.clear(this.platformKey);
       this.state.addDailyRound();
       this.state.audit("job_done", { key });
       return message;
     } catch (e: any) {
+      const sec = this.config.scheduler.platform_cooldown_s;
+      if (sec > 0 && this.platformKey) this.cooldowns?.mark(this.platformKey, sec);
       this.state.audit("job_failed", { key, error: e?.message || String(e) });
       throw e;
     }

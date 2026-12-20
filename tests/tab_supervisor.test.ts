@@ -178,3 +178,46 @@ test("TabSupervisor：同平台两个会话 tab 独立续接/回灌，但任务�
     sup.stop();
   }
 });
+
+test("TabSupervisor：单 target 暂停/恢复，其他 target 不受影响", async () => {
+  const dir = mkTmp();
+  const cfg = cfgFor(dir);
+  cfg.scheduler = { ...cfg.scheduler, max_rounds: 10, cooldown_min_s: 0, cooldown_max_s: 0 };
+  const base = { ...cfg.browser, input_selector: "#inp", assistant_selector: ".ai" };
+  cfg.targets = [
+    { id: "a", browser: { ...base, page_url_contains: "a.example" } },
+    { id: "b", browser: { ...base, page_url_contains: "b.example" } },
+  ];
+  const pa = fakePage("https://a.example/chat");
+  const pb = fakePage("https://b.example/chat");
+  const pages = [pa, pb];
+  const chats = new Map<string, FakeChat>();
+  const sup = new TabSupervisor({
+    config: cfg,
+    group: { browser: { contexts: () => [{ pages: () => pages }] } } as any,
+    execute: async (t) => `res:${t.task}`,
+    makeChat: (page: any) => {
+      const id = page === pa ? "a" : "b";
+      const c = new FakeChat(null, [turn(id.toUpperCase() + "任务", "cid-" + id)]);
+      chats.set(id, c);
+      return c as any;
+    },
+    pollIntervalMs: 100000,
+  });
+  try {
+    await sup.start();
+    assert.deepEqual(sup.status().map((s) => s.id).sort(), ["a", "b"]);
+    sup.pause("a");
+    assert.deepEqual(sup.status().map((s) => s.id), ["b"]);
+    assert.deepEqual(sup.pausedTargets(), ["a"]);
+    await sup.reconcile();
+    assert.deepEqual(sup.status().map((s) => s.id), ["b"], "暂停目标不能被 reconcile 自动挂回");
+    await waitUntilCond(() => chats.get("b")?.submitted.length === 1);
+    sup.resume("a");
+    await sup.reconcile();
+    assert.deepEqual(sup.status().map((s) => s.id).sort(), ["a", "b"]);
+    await waitUntilCond(() => chats.get("a")?.submitted.length === 1);
+  } finally {
+    sup.stop();
+  }
+});
